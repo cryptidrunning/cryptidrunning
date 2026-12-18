@@ -1,0 +1,11 @@
+{
+  "_comment": "Optional Antigravity hooks.json example (place at plugin root or .agents/hooks.json). Automates checks on tool events.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "command": "echo Reminder: run your toolbox/verify-live.ps1 proof check before finishing."
+      }
+    ]
+  }
+}

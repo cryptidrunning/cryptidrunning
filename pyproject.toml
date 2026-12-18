@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "garmin-gemini-mcp"
+version = "0.1.0"
+description = "Bidirectional Garmin Connect <-> Gemini MCP server, analytics, and coaching suite"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=2.0.0",
+    "garminconnect>=0.3.2",
+    "auth0-api-python>=1.0.0b11",
+    "google-genai>=3.5.0",
+    "httpx>=0.28.1,<0.29.0",
+    "pydantic>=2.7.0",
+    "python-dotenv>=1.0.1",
+    "starlette>=0.38.0",
+    "uvicorn>=0.30.0",
+    "truststore>=0.10.0",
+    "certifi>=2024.0.0",
+    "cryptography>=43.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.24.0",
+]
+cloud = [
+    "psycopg[binary]>=3.2.0",
+]
+
+[project.scripts]
+garmin-mcp = "garmin_gemini_mcp.cli:main_mcp"
+garmin-auth = "garmin_gemini_mcp.cli:main_auth"
+garmin-coach = "garmin_gemini_mcp.cli:main_coach"
+garmin-web = "garmin_gemini_mcp.cli:main_web"
+garmin-tunnel = "garmin_gemini_mcp.cli:main_tunnel"
+garmin-cloud = "garmin_gemini_mcp.cli:main_cloud"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

@@ -1,0 +1,2086 @@
+"""Polished minimalist Starlette UI ('Cryptid Running's Coach: Orren') with messenger chat, quota countdown, and Account & Setup drawer."""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Callable
+
+from google import genai
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, JSONResponse
+from starlette.routing import Route
+
+from .analytics import analyze_running_history, build_rpg_stats, build_year_in_sport
+from .config import Settings
+from .connector import GarminConnector
+from .oauth import Auth0TokenVerifier
+from .personal_api import GarminPersonalAPIClient
+from .skills import build_coach_prompt, list_skills
+from .user_store import EncryptedUserStore, UserCredentials
+from .web_client import GarminWebClient
+
+INDEX_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cryptid Running's Coach: Orren</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f3f5f9;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --accent: #0ea5e9;
+      --ok-bg: #ecfdf5;
+      --ok-text: #047857;
+      --ok-dot: #10b981;
+      --warn-bg: #fffbeb;
+      --warn-text: #b45309;
+      --warn-dot: #f59e0b;
+      --err-bg: #fef2f2;
+      --err-text: #b91c1c;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 8px 28px rgba(15, 23, 42, 0.07);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background:
+        radial-gradient(ellipse 80% 40% at 50% 0%, rgba(37, 99, 235, 0.06), transparent 65%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, h3, .brand-title {
+      font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+      letter-spacing: -0.02em;
+    }
+    .mono, .stat-val, .quota-pill {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Sticky Glass Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 0.7rem 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 0.65rem; }
+    .brand-title { font-weight: 800; font-size: 0.98rem; color: var(--text); display: block; line-height: 1.2; }
+    .brand-sub { display: block; font-size: 0.73rem; font-weight: 500; color: var(--muted); }
+    .logo-svg {
+      flex-shrink: 0;
+      image-rendering: pixelated;
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+    }
+    .header-actions { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; justify-content: flex-end; }
+    .status-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--warn-dot);
+      margin-right: 0.35rem;
+    }
+    .ok .status-dot, .synced .status-dot { background: var(--ok-dot); }
+    .api-check, .pill {
+      display: inline-flex;
+      align-items: center;
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 0.28rem 0.6rem;
+      border-radius: 999px;
+      background: var(--surface-soft);
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .api-check.ok, .pill.synced { background: var(--ok-bg); color: var(--ok-text); border-color: #a7f3d0; }
+    .pill { background: var(--warn-bg); color: var(--warn-text); border-color: #fde68a; }
+    .pill.clickable { cursor: pointer; }
+    .pill.clickable:hover { filter: brightness(0.97); }
+
+    /* Main Canvas */
+    main {
+      flex: 1;
+      width: 100%;
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 1.5rem 1rem 3.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.15rem;
+    }
+
+    /* Buttons */
+    button {
+      font: inherit;
+      font-weight: 600;
+      font-size: 0.88rem;
+      padding: 0.5rem 0.95rem;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #ffffff;
+      cursor: pointer;
+      transition: transform 0.08s ease, box-shadow 0.15s ease, background 0.15s ease;
+    }
+    button:hover { box-shadow: 0 3px 10px rgba(37, 99, 235, 0.25); }
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: 0.6; cursor: not-allowed; box-shadow: none; }
+    button.secondary {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-sm);
+    }
+    button.secondary:hover { background: var(--surface-soft); box-shadow: var(--shadow-sm); }
+
+    /* Unified Messenger Card */
+    .messenger {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: var(--shadow-md);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .messenger-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.7rem 1rem;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    .messenger-title { display: flex; align-items: center; gap: 0.55rem; }
+    .messenger-name { font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 700; font-size: 0.95rem; }
+    .messenger-tone {
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      padding: 0.14rem 0.5rem;
+      border-radius: 999px;
+    }
+    .quota-pill {
+      font-size: 0.73rem;
+      font-weight: 600;
+      padding: 0.22rem 0.6rem;
+      border-radius: 999px;
+      background: #eff6ff;
+      color: var(--primary-dark);
+      border: 1px solid #bfdbfe;
+      white-space: nowrap;
+    }
+    .quota-pill.unlimited { background: var(--ok-bg); color: var(--ok-text); border-color: #a7f3d0; }
+    .quota-pill.low { background: var(--warn-bg); color: var(--warn-text); border-color: #fde68a; }
+    .quota-pill.empty { background: var(--err-bg); color: var(--err-text); border-color: #fecaca; }
+
+    .messenger-thread {
+      padding: 1rem;
+      min-height: 200px;
+      max-height: 410px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+    }
+    .chat-msg {
+      padding: 0.7rem 0.95rem;
+      border-radius: 16px;
+      font-size: 0.93rem;
+      line-height: 1.52;
+      box-shadow: var(--shadow-sm);
+    }
+    .chat-msg.user {
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: #ffffff;
+      align-self: flex-end;
+      max-width: 82%;
+      border-bottom-right-radius: 5px;
+    }
+    .chat-msg.user .chat-role { color: #bfdbfe; }
+    .chat-msg.coach {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      align-self: flex-start;
+      max-width: 92%;
+      color: var(--text);
+      border-bottom-left-radius: 5px;
+    }
+    .chat-role {
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 0.2rem;
+    }
+    .chat-body p { margin: 0 0 0.45rem; }
+    .chat-body p:last-child { margin-bottom: 0; }
+    .chat-body ul { margin: 0.25rem 0 0.45rem; padding-left: 1.15rem; }
+    .chat-body li { margin-bottom: 0.25rem; }
+    .chat-body code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.84em;
+      background: #f1f5f9;
+      padding: 0.1rem 0.35rem;
+      border-radius: 5px;
+      color: #0f172a;
+    }
+    .typing-dots { display: inline-flex; gap: 4px; align-items: center; padding: 0.2rem 0; }
+    .typing-dots span {
+      width: 6px; height: 6px; border-radius: 50%; background: var(--muted);
+      animation: bounce 1.1s infinite ease-in-out;
+    }
+    .typing-dots span:nth-child(2) { animation-delay: 0.16s; }
+    .typing-dots span:nth-child(3) { animation-delay: 0.32s; }
+    @keyframes bounce {
+      0%, 80%, 100% { transform: translateY(0); opacity: 0.4; }
+      40% { transform: translateY(-4px); opacity: 1; }
+    }
+
+    .messenger-chips {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      gap: 0.4rem;
+      padding: 0.55rem 0.85rem;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      scrollbar-width: none;
+    }
+    .messenger-chips::-webkit-scrollbar { display: none; }
+    .chip {
+      background: var(--surface-soft);
+      color: #334155;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0.3rem 0.75rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      box-shadow: none;
+    }
+    .chip:hover { border-color: var(--primary); color: var(--primary); background: #eff6ff; box-shadow: none; }
+    .chip.active { background: #eff6ff; border-color: var(--primary); color: var(--primary); }
+
+    .chat-form {
+      display: flex;
+      gap: 0.5rem;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 0.6rem 0.85rem;
+      align-items: center;
+    }
+    .chat-form input {
+      flex: 1;
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      outline: none;
+      font: inherit;
+      font-size: 0.94rem;
+      padding: 0.58rem 1rem;
+      background: var(--surface-soft);
+      color: var(--text);
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .chat-form input:focus { border-color: var(--primary); background: var(--surface); }
+    .chat-form button { border-radius: 999px; padding: 0.58rem 1.25rem; }
+
+    /* In Focus & At a Glance Runner Card */
+    .profile-card {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1.05rem 1.15rem;
+      box-shadow: var(--shadow-sm);
+    }
+    .profile-card.visible { display: block; }
+    .profile-head {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 0.8rem;
+    }
+    .profile-head h2 { margin: 0; font-size: 0.92rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    .focus-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 0.8rem;
+    }
+    .focus-tile {
+      background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--primary);
+      border-radius: 12px;
+      padding: 0.85rem 0.95rem;
+    }
+    .focus-tile.vo2 { border-top-color: #10b981; }
+    .focus-tile.ef { border-top-color: #0ea5e9; }
+    .stat-label { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .stat-val { font-size: 1.4rem; font-weight: 700; color: var(--text); margin-top: 0.18rem; line-height: 1.2; }
+    .spark-wrap { margin-top: 0.45rem; display: flex; align-items: flex-end; gap: 3px; height: 24px; }
+    .spark-bar { flex: 1; background: #bfdbfe; border-radius: 2px 2px 0 0; min-height: 3px; }
+    .spark-bar:last-child { background: var(--primary); }
+
+    .profile-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 0.6rem;
+    }
+    .stat {
+      background: var(--surface-soft); border: 1px solid var(--border); border-radius: 10px;
+      padding: 0.65rem 0.75rem;
+    }
+    .stat .stat-val { font-size: 1.05rem; }
+    .efforts-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.75rem; }
+    .effort-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.74rem; font-weight: 600; color: var(--primary-dark);
+      background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 999px;
+      padding: 0.22rem 0.6rem;
+    }
+
+    /* Expandable HTML5 Cards (Cycles & Field Guide) */
+    .library { display: flex; flex-direction: column; gap: 0.55rem; }
+    .lib-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 0.8rem 1.05rem;
+      box-shadow: var(--shadow-sm);
+      transition: border-color 0.15s;
+    }
+    .lib-card[open] { border-color: #bfdbfe; }
+    .lib-card > summary {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-weight: 700;
+      font-size: 0.92rem;
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: var(--text);
+    }
+    .lib-card > summary::-webkit-details-marker { display: none; }
+    .lib-card > summary::after {
+      content: "+";
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 1rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .lib-card[open] > summary::after { content: "−"; color: var(--primary); }
+    .lib-body { margin-top: 0.75rem; font-size: 0.89rem; color: #475569; border-top: 1px solid var(--border); padding-top: 0.75rem; }
+    .lib-body ul { margin: 0.35rem 0 0; padding-left: 1.15rem; }
+    .lib-body li { margin-bottom: 0.35rem; }
+    .calc-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.6rem 0; }
+    .calc-row input, .calc-row select {
+      font: inherit; font-size: 0.86rem; padding: 0.42rem 0.65rem;
+      border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text);
+    }
+    .calc-out {
+      background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 9px;
+      padding: 0.65rem 0.85rem; color: var(--text); font-weight: 600; font-size: 0.86rem;
+    }
+    .vdot-results { margin-top: 0.65rem; display: flex; flex-direction: column; gap: 0.65rem; }
+    .vdot-score {
+      display: inline-flex; align-items: center; gap: 0.5rem;
+      background: linear-gradient(135deg, #eff6ff, #dbeafe); border: 1px solid #93c5fd;
+      border-radius: 10px; padding: 0.5rem 0.85rem; font-weight: 700; color: var(--primary-dark);
+    }
+    .vdot-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; background: var(--surface-soft); border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
+    .vdot-table th, .vdot-table td { padding: 0.42rem 0.6rem; text-align: left; border-bottom: 1px solid var(--border); }
+    .vdot-table th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); background: #f1f5f9; }
+    .vdot-table tr:last-child td { border-bottom: none; }
+    .help-subcard { margin-top: 0.6rem; padding-top: 0.6rem; border-top: 1px solid var(--border); }
+    .help-subcard:first-child { margin-top: 0; padding-top: 0; border-top: none; }
+
+    /* Cycles & Death Clock */
+    .cycle-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.75rem; }
+    .cycle-bar select { font: inherit; font-size: 0.86rem; padding: 0.42rem 0.65rem; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); }
+    .prio-badge { font-size: 0.73rem; font-weight: 700; padding: 0.2rem 0.6rem; border-radius: 999px; }
+    .prio-A { background: #dbeafe; color: #1e40af; }
+    .prio-B { background: #fef3c7; color: #92400e; }
+    .prio-C { background: #f1f5f9; color: #334155; }
+    .block-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+    .block-item {
+      background: var(--surface-soft); border: 1px solid var(--border); border-left: 3px solid var(--primary);
+      border-radius: 9px; padding: 0.65rem 0.85rem;
+    }
+    .block-top { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.4rem; }
+    .block-name { font-weight: 700; font-size: 0.88rem; color: var(--text); }
+    .block-dates { font-size: 0.76rem; color: var(--muted); font-weight: 600; }
+    .block-focus { font-size: 0.83rem; color: #475569; margin-top: 0.2rem; }
+    .death-clock-wrap {
+      display: none;
+      margin-top: 0.75rem;
+      padding: 0.85rem 1rem;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      align-items: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+    .death-clock-wrap.visible { display: flex; }
+    .clock-meta { flex: 1; min-width: 190px; font-size: 0.85rem; color: var(--muted); }
+    .clock-meta strong { color: var(--text); }
+    .clock-legend { display: flex; flex-wrap: wrap; gap: 0.65rem; margin-top: 0.35rem; font-size: 0.78rem; }
+    .dot-age { color: #0f172a; font-weight: 700; }
+    .dot-fit { color: #2563eb; font-weight: 700; }
+    .dot-est { color: #047857; font-weight: 700; }
+
+    /* Account & Setup Drawer */
+    .backdrop {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(2px);
+      z-index: 40;
+    }
+    .backdrop.open { display: block; }
+    .drawer {
+      display: none;
+      position: fixed; top: 0; right: 0; bottom: 0;
+      width: min(450px, 100vw);
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      padding: 1.4rem;
+      overflow-y: auto;
+      z-index: 50;
+      box-shadow: -12px 0 32px rgba(15, 23, 42, 0.14);
+    }
+    .drawer.open { display: block; }
+    .drawer-head {
+      display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 1px solid var(--border); padding-bottom: 0.85rem; margin-bottom: 1.25rem;
+    }
+    .drawer-head h2 { margin: 0; font-size: 1.1rem; }
+    .section { margin-bottom: 1.35rem; padding-bottom: 1.15rem; border-bottom: 1px solid var(--border); }
+    .section:last-child { border-bottom: none; }
+    .section h3 { margin: 0 0 0.35rem; font-size: 0.94rem; }
+    .field { margin-bottom: 0.8rem; }
+    .field label { display: block; font-weight: 600; font-size: 0.85rem; margin-bottom: 0.2rem; }
+    .field .help { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.35rem; }
+    .field input, .field textarea {
+      width: 100%; font: inherit; font-size: 0.9rem;
+      padding: 0.55rem 0.7rem; border: 1px solid var(--border-strong); border-radius: 9px;
+      color: var(--text); background: var(--surface);
+    }
+    .mcp-row { display: flex; gap: 0.5rem; align-items: center; }
+    .mcp-row code {
+      flex: 1; background: var(--surface-soft); border: 1px solid var(--border);
+      padding: 0.5rem 0.65rem; border-radius: 8px; font-size: 0.78rem; word-break: break-all;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .msg { font-size: 0.84rem; margin-top: 0.45rem; color: var(--ok-text); font-weight: 500; }
+    .msg.err { color: var(--err-text); }
+    .toggle-list { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; margin-top: 0.4rem; }
+    .toggle-list label { display: flex; align-items: center; gap: 0.4rem; font-weight: 500; font-size: 0.84rem; cursor: pointer; }
+    .toggle-list input { width: auto; }
+    details summary { cursor: pointer; font-weight: 600; font-size: 0.88rem; color: var(--text); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg class="logo-svg" width="38" height="38" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-label="Orren pixel worm logo">
+        <rect x="7" y="4" width="2" height="2" fill="#007cc3"/>
+        <rect x="6" y="6" width="4" height="2" fill="#007cc3"/>
+        <rect x="5" y="8" width="6" height="2" fill="#007cc3"/>
+        <rect x="4" y="10" width="8" height="2" fill="#007cc3"/>
+        <rect x="3" y="12" width="10" height="2" fill="#005a8f"/>
+        <rect x="2" y="14" width="12" height="1" fill="#0f172a"/>
+        <rect x="7" y="7" width="2" height="3" fill="#22c55e"/>
+        <rect x="8" y="5" width="2" height="3" fill="#4ade80"/>
+        <rect x="9" y="3" width="3" height="3" fill="#4ade80"/>
+        <rect x="10" y="2" width="3" height="2" fill="#22c55e"/>
+        <rect x="10" y="2" width="3" height="1" fill="#ef4444"/>
+        <rect x="12" y="3" width="1" height="1" fill="#0f172a"/>
+      </svg>
+      <div>
+        <span class="brand-title">Cryptid Running's Coach: Orren</span>
+        <span class="brand-sub">Everyone can be their own legend.</span>
+      </div>
+    </div>
+    <div class="header-actions">
+      <span id="garmin-api-check" class="api-check"><span class="status-dot"></span>Garmin</span>
+      <span id="gemini-api-check" class="api-check"><span class="status-dot"></span>Gemini</span>
+      <span id="status-pill" class="pill clickable" onclick="toggleDrawer(true)"><span class="status-dot"></span>Login</span>
+      <button class="secondary" onclick="toggleDrawer(true)">Account &amp; Setup</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="messenger" aria-label="Coach Orren Chat">
+      <div class="messenger-bar">
+        <div class="messenger-title">
+          <span class="messenger-name">Coach Orren</span>
+          <span id="active-tone-badge" class="messenger-tone">Garmin/Strava 5/11</span>
+        </div>
+        <span id="quota-badge" class="quota-pill unlimited" title="Remaining daily web chat messages">Unlimited</span>
+      </div>
+
+      <div id="coach-reply" class="messenger-thread" aria-live="polite">
+        <div class="chat-msg coach">
+          <div class="chat-role">Orren</div>
+          <div class="chat-body"><p>Ready when you are. Pick a coaching skill below or ask about your Garmin runs, recovery, or next block.</p></div>
+        </div>
+      </div>
+
+      <div id="skill-chips" class="messenger-chips" aria-label="Coaching skills">
+        <button type="button" class="chip" onclick="selectSkill('intake_form', this)">Intake Form</button>
+        <button type="button" class="chip" onclick="selectSkill('baseline_audit', this)">Baseline Audit</button>
+        <button type="button" class="chip" onclick="selectSkill('plan_architect', this)">Build Plan</button>
+        <button type="button" class="chip" onclick="selectSkill('weekly_checkin', this)">Weekly Check-In</button>
+        <button type="button" class="chip" onclick="selectSkill('workout_pusher', this)">Push Next Week</button>
+        <button type="button" class="chip" onclick="selectSkill('trail_ultra', this)">Trail &amp; Ultra</button>
+        <button type="button" class="chip" onclick="selectSkill('adaptive_reschedule', this)">Reschedule Week</button>
+      </div>
+
+      <form class="chat-form" onsubmit="askCoach(event)">
+        <input
+          id="prompt"
+          type="text"
+          placeholder="Message Orren..."
+          autocomplete="off"
+          required
+        />
+        <button type="submit" id="ask-btn">Send</button>
+      </form>
+    </section>
+
+    <section id="runner-profile" class="profile-card" aria-label="Runner Profile">
+      <div class="profile-head">
+        <h2>In Focus &amp; At a Glance</h2>
+        <span id="profile-meta" style="font-size:0.78rem; color:var(--muted);"></span>
+      </div>
+      <div id="focus-grid" class="focus-grid"></div>
+      <details>
+        <summary style="font-size:0.84rem; color:var(--muted);">At a Glance &amp; Best Efforts</summary>
+        <div id="profile-grid" class="profile-grid" style="margin-top:0.65rem;"></div>
+        <div id="profile-efforts" class="efforts-row"></div>
+        <div id="death-clock" class="death-clock-wrap" aria-label="Death Clock"></div>
+      </details>
+    </section>
+
+    <section class="library" aria-label="Setup Races and Running Help">
+      <details class="lib-card" id="cycles-card">
+        <summary>Setup Races</summary>
+        <div class="lib-body">
+          <div class="cycle-bar">
+            <select id="cycle-select" onchange="renderSelectedCycle()"></select>
+            <span id="cycle-prio" class="prio-badge prio-A">A Race</span>
+            <span id="cycle-race-meta" style="font-size:0.8rem; color:var(--muted);"></span>
+          </div>
+          <ul id="block-list" class="block-list"></ul>
+          <details style="margin-top:0.8rem;">
+            <summary style="font-size:0.83rem; color:var(--primary);">+ Add Training Cycle / Race</summary>
+            <div class="calc-row" style="margin-top:0.5rem;">
+              <input id="new-cycle-name" type="text" placeholder="Cycle / Race Name (e.g. Fall 50K)" style="flex:1; min-width:170px;" />
+              <select id="new-cycle-prio">
+                <option value="A">A Race (Full Build)</option>
+                <option value="B">B Race (Tune-Up)</option>
+                <option value="C">C Race (Fun / Standalone)</option>
+              </select>
+              <input id="new-cycle-date" type="date" />
+              <button type="button" onclick="addCycle()">Add</button>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <details class="lib-card" id="running-help-card">
+        <summary>Running Help</summary>
+        <div class="lib-body">
+          <div class="help-subcard">
+            <details open>
+              <summary style="font-size:0.88rem; color:var(--text);">Race &amp; Training Pace Calculator (VDOT-Style)</summary>
+              <p style="margin:0.4rem 0 0.5rem; font-size:0.83rem;">Enter a recent race result to estimate your VDOT, equivalent race times, and Jack Daniels training paces.</p>
+              <div class="calc-row">
+                <select id="vdot-dist" onchange="calcVdot()">
+                  <option value="1609.344">Mile</option>
+                  <option value="5000" selected>5K</option>
+                  <option value="10000">10K</option>
+                  <option value="21097.5">Half Marathon</option>
+                  <option value="42195">Marathon</option>
+                </select>
+                <input id="vdot-time" type="text" value="18:30" placeholder="HH:MM:SS or MM:SS" style="width:130px;" class="mono" oninput="calcVdot()" />
+                <button type="button" onclick="calcVdot()">Calculate</button>
+              </div>
+              <div id="vdot-out" class="vdot-results"></div>
+            </details>
+          </div>
+
+          <div class="help-subcard">
+            <details>
+              <summary style="font-size:0.88rem; color:var(--text);">Training Structure by Distance (5K, Marathon, Trail &amp; Ultra)</summary>
+              <ul>
+                <li><strong>80/20 Aerobic Foundation:</strong> Most miles easy &amp; conversational (Zone 1–2) to build mitochondria and durability without burnout.</li>
+                <li><strong>Sub-Threshold (Norwegian Style):</strong> 1–2 controlled sessions/week just below lactate threshold (e.g., 3–5 &times; 6–10 min) for high aerobic yield at low recovery cost.</li>
+                <li><strong>5K / 10K:</strong> Add short VO2 max reps (3–4 min) and light strides/hill sprints for economy and speed.</li>
+                <li><strong>Half &amp; Marathon:</strong> Progress to race-pace blocks inside long runs (e.g., 2 &times; 6 mi MP) and protect a clean 12–14 day taper.</li>
+                <li><strong>Trail &amp; Ultra:</strong> Pace by HR/effort and time-on-feet; build weekly vertical gain and occasional back-to-back weekend long runs.</li>
+              </ul>
+            </details>
+          </div>
+
+          <div class="help-subcard">
+            <details>
+              <summary style="font-size:0.88rem; color:var(--text);">Strength &amp; Conditioning for Busy Runners</summary>
+              <ul>
+                <li><strong>2 &times; 20–30 min/week</strong> after hard run days (keep easy days easy).</li>
+                <li><strong>Heavy Durability (3&times;5–6 reps):</strong> Trap-bar deadlift, Bulgarian split squat, heavy calf/soleus raises (seated + standing).</li>
+                <li><strong>Elasticity &amp; Pop:</strong> 4–6 &times; 15s hill sprints or flat strides twice weekly, plus light pogo hops/single-leg balance.</li>
+              </ul>
+            </details>
+          </div>
+
+          <div class="help-subcard">
+            <details>
+              <summary style="font-size:0.88rem; color:var(--text);">Daily Nutrition &amp; Race Fueling (Per-Hour Calculator)</summary>
+              <p style="margin:0.4rem 0 0;">Fuel the work: eat carbs before quality sessions, aim for ~1.6–2.0 g/kg/day protein for recovery, and practice gut training on long runs.</p>
+              <div class="calc-row">
+                <input id="calc-wt" type="number" value="160" min="80" max="300" style="width:90px;" oninput="calcFuel()" />
+                <select id="calc-unit" onchange="calcFuel()">
+                  <option value="lb" selected>lb</option>
+                  <option value="kg">kg</option>
+                </select>
+                <select id="calc-int" onchange="calcFuel()">
+                  <option value="easy">Easy / Trail (&lt;90 min)</option>
+                  <option value="long" selected>Long Run / Marathon Pace</option>
+                  <option value="race">Hard Race / Ultra (&gt;2.5 hr)</option>
+                </select>
+              </div>
+              <div id="calc-out" class="calc-out mono"></div>
+            </details>
+          </div>
+
+          <div class="help-subcard">
+            <details>
+              <summary style="font-size:0.88rem; color:var(--text);">Evidence-Based Supplements (What Actually Works)</summary>
+              <ul>
+                <li><strong>Caffeine (3–6 mg/kg, 45–60 min pre-race):</strong> Proven to lower perceived effort and boost endurance performance.</li>
+                <li><strong>Electrolytes / Sodium (500–1,000 mg/hr in heat):</strong> Supports fluid retention and cramp prevention on long/hot efforts.</li>
+                <li><strong>Dietary Nitrates / Beetroot (300–500 mg, 2–3 hr pre-race):</strong> Modest oxygen-cost improvement for 5K–half marathon efforts.</li>
+                <li><strong>Creatine Monohydrate (3–5 g/day):</strong> Supports strength, repeat-sprint power, and recovery (note minor water-weight gain).</li>
+                <li><strong>Iron &amp; Vitamin D:</strong> Only supplement if blood work (ferritin / 25-OH-D) shows a deficiency.</li>
+              </ul>
+            </details>
+          </div>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <div id="backdrop" class="backdrop" onclick="toggleDrawer(false)"></div>
+  <aside id="drawer" class="drawer" aria-label="Account and Setup">
+    <div class="drawer-head">
+      <h2>Account &amp; Setup</h2>
+      <button class="secondary" onclick="toggleDrawer(false)">Close</button>
+    </div>
+
+    <div class="section">
+      <h3>1. Garmin Personal API Key (Recommended)</h3>
+      <div class="field">
+        <label for="api-key">Personal API Key</label>
+        <span class="help">Read-only and revocable anytime—no Garmin password needed. Generate one at <strong>connect.garmin.com/app/settings/personalApiToken</strong>.</span>
+        <input id="api-key" type="password" placeholder="GCDC_..." />
+      </div>
+      <div class="field">
+        <label for="api-exp">Key Expiration Date (Optional)</label>
+        <span class="help">Used to remind you before your key expires.</span>
+        <input id="api-exp" type="date" />
+      </div>
+      <button onclick="saveApiKey()">Save API Key</button>
+      <div id="api-key-status" class="msg"></div>
+    </div>
+
+    <div class="section">
+      <h3>2. Connect to Gemini (MCP URL &mdash; Unlimited)</h3>
+      <span class="help" style="display:block; margin-bottom:0.5rem;">
+        Paste this URL into <strong>gemini.google.com &rarr; Settings &rarr; Connected Apps &rarr; Add a custom app</strong>.
+        Uses your own Google account with <strong>zero message limits</strong>. Requires an <strong>https://</strong> URL.
+      </span>
+      <div class="mcp-row">
+        <code id="mcp-url"></code>
+        <button class="secondary" onclick="copyMcpUrl()">Copy</button>
+      </div>
+      <details style="margin-top:0.85rem;">
+        <summary style="font-size:0.83rem; color:var(--muted);">Optional: Bring Your Own Gemini API Key (Unlimited Web Chat)</summary>
+        <div class="field" style="margin-top:0.5rem; margin-bottom:0.5rem;">
+          <label for="byok-gemini">Personal Gemini API Key</label>
+          <span class="help">Get a free key at <strong>aistudio.google.com/apikey</strong> to bypass any shared daily chat cap. Stored encrypted at rest.</span>
+          <input id="byok-gemini" type="password" placeholder="AIza... or AQ...." />
+        </div>
+        <div class="mcp-row">
+          <button type="button" onclick="saveByokKey()">Save Gemini Key</button>
+          <button type="button" class="secondary" onclick="clearByokKey()">Clear</button>
+        </div>
+        <div id="byok-status" class="msg"></div>
+      </details>
+    </div>
+
+    <div class="section">
+      <h3>3. Athlete Coaching Profile (Optional)</h3>
+      <div class="field">
+        <label for="athlete-profile">Goals, HR Zones &amp; Weekly Schedule Anchors</label>
+        <span class="help">Paste your race goals, LTHR/zones, PRs, and weekly run clubs so every coaching skill remembers your context.</span>
+        <textarea id="athlete-profile" rows="4" placeholder="A Goal: Boston Marathon...&#10;LTHR: 173 bpm...&#10;Tue 6PM Run Club, Sun AM Umstead..."></textarea>
+      </div>
+      <button onclick="saveProfile()">Save Coaching Profile</button>
+      <div id="profile-status" class="msg"></div>
+    </div>
+
+    <div class="section">
+      <h3>4. Coach Tone Dial (0 &ndash; 11)</h3>
+      <span class="help" style="display:block; margin-bottom:0.5rem;">Choose your coach's voice scale and dial from 0 (Naughty) to 11 (Nice).</span>
+      <div class="field" style="display:flex; gap:0.5rem; align-items:center;">
+        <button type="button" id="tone-mode-apps" class="secondary" style="flex:1; font-size:0.82rem; padding:0.45rem;" onclick="setToneMode('apps')">Garmin &harr; Strava</button>
+        <button type="button" id="tone-mode-legends" class="secondary" style="flex:1; font-size:0.82rem; padding:0.45rem;" onclick="setToneMode('legends')">Goggins &harr; Andy Glaze</button>
+      </div>
+      <div class="field" style="margin-bottom:0;">
+        <div style="display:flex; justify-content:space-between; font-size:0.78rem; font-weight:600; color:var(--muted); margin-bottom:0.25rem;">
+          <span id="tone-left-lbl">0: Naughty (Garmin)</span>
+          <span id="tone-val-lbl" class="mono" style="color:var(--primary);">5 / 11</span>
+          <span id="tone-right-lbl">11: Nice (Strava)</span>
+        </div>
+        <input id="tone-slider" type="range" min="0" max="11" step="1" value="5" style="padding:0;" oninput="saveTonePrefs()" />
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>5. Runner Card Display (In Focus &amp; At a Glance)</h3>
+      <span class="help" style="display:block;">Choose which metrics appear on your landing page card.</span>
+      <div class="toggle-list">
+        <label><input type="checkbox" id="vis-weekly" checked onchange="saveCardPrefs()" /> Weekly Avg (In Focus)</label>
+        <label><input type="checkbox" id="vis-vo2" checked onchange="saveCardPrefs()" /> Peak VO2 Max (In Focus)</label>
+        <label><input type="checkbox" id="vis-ef" checked onchange="saveCardPrefs()" /> Aerobic Eff. (In Focus)</label>
+        <label><input type="checkbox" id="vis-longest" checked onchange="saveCardPrefs()" /> Longest Run</label>
+        <label><input type="checkbox" id="vis-climb" checked onchange="saveCardPrefs()" /> Total Climb</label>
+        <label><input type="checkbox" id="vis-efforts" checked onchange="saveCardPrefs()" /> Best Efforts</label>
+        <label><input type="checkbox" id="vis-deathclock" onchange="saveCardPrefs()" /> Death Clock (Easter Egg)</label>
+      </div>
+      <div class="field" style="margin-top:0.65rem; margin-bottom:0;">
+        <label for="vis-age">Your Age (for Death Clock)</label>
+        <input id="vis-age" type="number" min="15" max="100" value="35" style="width:110px;" oninput="saveCardPrefs()" />
+      </div>
+    </div>
+
+    <div class="section">
+      <details>
+        <summary>6. Optional: Garmin Web/SSO Login (Workouts &amp; Calendar)</summary>
+        <p class="help" style="margin:0.5rem 0 0.85rem;">
+          Only needed if you want to schedule structured workouts or read Training Readiness/Calendar.
+          Your password is used once to obtain a session token and is never stored.
+        </p>
+        <div class="field">
+          <label for="email">Garmin Account Email</label>
+          <span class="help">The email address you use to sign in to connect.garmin.com.</span>
+          <input id="email" type="email" placeholder="you@example.com" />
+        </div>
+        <div class="field">
+          <label for="password">Garmin Account Password</label>
+          <span class="help">Used only for this sign-in handshake.</span>
+          <input id="password" type="password" placeholder="••••••••" />
+        </div>
+        <button onclick="login()">Sign In to Garmin</button>
+        <div id="mfa-box" class="field" style="display:none; margin-top:0.85rem;">
+          <label for="mfa">Two-Factor (MFA) Code</label>
+          <span class="help">Enter the 6-digit code sent by Garmin.</span>
+          <div class="mcp-row">
+            <input id="mfa" type="text" placeholder="123456" />
+            <button onclick="submitMfa()">Verify</button>
+          </div>
+        </div>
+        <div id="auth-status" class="msg"></div>
+      </details>
+    </div>
+  </aside>
+
+  <script>
+    let activeSkillId = null;
+    const skillSamplePrompts = {
+      intake_form: 'Start my runner intake interview so you can build my athlete profile for road, trail, or ultra coaching.',
+      baseline_audit: 'Run a 4-year baseline audit of my Garmin history, HR zones, VO2 max, and recent 4-week volume.',
+      plan_architect: 'Design a periodized training block for my A/B/C race goals around my weekly schedule anchors.',
+      weekly_checkin: 'Review my Garmin activities and recovery since last week and evaluate how execution went.',
+      workout_pusher: 'Build next week\\'s structured Garmin workouts with HR zones and preview them before pushing.',
+      trail_ultra: 'Build a trail/ultra training block focused on HR effort, weekly vertical gain, and back-to-back long runs.',
+      adaptive_reschedule: 'My week got disrupted—help me rebalance my remaining runs without losing momentum or overdoing it.'
+    };
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderSafeMarkdown(text) {
+      const lines = escapeHtml(text).split(/\\r?\\n/);
+      let html = '';
+      let inList = false;
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        const fmt = line
+          .replace(/\\*\\*(.+?)\\*\\*/g, '<strong>$1</strong>')
+          .replace(/`([^`]+)`/g, '<code>$1</code>');
+        if (/^[-*]\\s+/.test(line)) {
+          if (!inList) { html += '<ul>'; inList = true; }
+          html += '<li>' + fmt.replace(/^[-*]\\s+/, '') + '</li>';
+        } else {
+          if (inList) { html += '</ul>'; inList = false; }
+          if (line.length > 0) html += '<p>' + fmt + '</p>';
+        }
+      }
+      if (inList) html += '</ul>';
+      return html || '<p></p>';
+    }
+
+    function updateQuotaBadge(limit, used, hasByok) {
+      const el = document.getElementById('quota-badge');
+      if (!el) return;
+      el.className = 'quota-pill';
+      if (hasByok) {
+        el.classList.add('unlimited');
+        el.textContent = 'Unlimited (BYOK)';
+        return;
+      }
+      if (!limit || limit <= 0) {
+        el.classList.add('unlimited');
+        el.textContent = 'Unlimited';
+        return;
+      }
+      const remaining = Math.max(0, limit - (used || 0));
+      el.textContent = `${remaining}/${limit} left today`;
+      if (remaining === 0) el.classList.add('empty');
+      else if (remaining <= 3) el.classList.add('low');
+    }
+
+    function selectSkill(skillId, btn) {
+      if (activeSkillId === skillId) {
+        activeSkillId = null;
+        btn.classList.remove('active');
+        return;
+      }
+      activeSkillId = skillId;
+      document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+      btn.classList.add('active');
+      const input = document.getElementById('prompt');
+      if (!input.value.trim()) input.value = skillSamplePrompts[skillId] || '';
+      input.focus();
+    }
+
+    async function saveProfile() {
+      const el = document.getElementById('profile-status');
+      const res = await fetch('/api/profile', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ athlete_profile: document.getElementById('athlete-profile').value })
+      });
+      const data = await res.json();
+      el.className = data.error ? 'msg err' : 'msg';
+      el.textContent = data.error || 'Coaching profile saved!';
+    }
+
+    document.getElementById('mcp-url').textContent = window.location.origin + '/mcp';
+
+    function toggleDrawer(open) {
+      document.getElementById('drawer').classList.toggle('open', open);
+      document.getElementById('backdrop').classList.toggle('open', open);
+    }
+
+    function copyMcpUrl() {
+      navigator.clipboard.writeText(document.getElementById('mcp-url').textContent);
+    }
+
+    async function refreshHealth() {
+      const res = await fetch('/api/health');
+      const d = await res.json();
+      const pill = document.getElementById('status-pill');
+      const gCheck = document.getElementById('garmin-api-check');
+      const gemCheck = document.getElementById('gemini-api-check');
+
+      const garminOk = !!d.garmin_api_ok;
+      const geminiOk = !!d.gemini_api_ok;
+
+      gCheck.classList.toggle('ok', garminOk);
+      gCheck.innerHTML = `<span class="status-dot"></span>Garmin ${garminOk ? '✓' : '✕'}`;
+
+      gemCheck.classList.toggle('ok', geminiOk);
+      gemCheck.innerHTML = `<span class="status-dot"></span>Gemini ${geminiOk ? '✓' : '✕'}`;
+
+      updateQuotaBadge(d.daily_chat_limit, d.daily_chat_used, d.has_byok_gemini_key);
+
+      pill.classList.toggle('synced', garminOk);
+      if (garminOk) {
+        const userLabel = d.garmin_user_name || 'Garmin User';
+        const syncTime = d.last_synced_at
+          ? new Date(d.last_synced_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+          : new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        pill.innerHTML = `<span class="status-dot"></span>${escapeHtml(userLabel)} &bull; ${syncTime}`;
+        loadRunnerProfile();
+      } else {
+        pill.innerHTML = `<span class="status-dot"></span>Login`;
+      }
+    }
+
+    let cachedProfile = null;
+    const defaultPrefs = { weekly: true, vo2: true, ef: true, longest: true, climb: true, efforts: true, deathclock: false, age: 35 };
+
+    function getCardPrefs() {
+      try { return { ...defaultPrefs, ...JSON.parse(localStorage.getItem('runnerCardPrefs') || '{}') }; }
+      catch (_) { return { ...defaultPrefs }; }
+    }
+
+    function syncPrefCheckboxes() {
+      const p = getCardPrefs();
+      for (const k of ['weekly', 'vo2', 'ef', 'longest', 'climb', 'efforts', 'deathclock']) {
+        const el = document.getElementById('vis-' + k);
+        if (el) el.checked = !!p[k];
+      }
+      const ageEl = document.getElementById('vis-age');
+      if (ageEl) ageEl.value = p.age || 35;
+    }
+
+    function saveCardPrefs() {
+      const prefs = {};
+      for (const k of ['weekly', 'vo2', 'ef', 'longest', 'climb', 'efforts', 'deathclock']) {
+        const el = document.getElementById('vis-' + k);
+        prefs[k] = el ? el.checked : false;
+      }
+      const ageEl = document.getElementById('vis-age');
+      prefs.age = Math.max(15, Math.min(100, parseInt(ageEl ? ageEl.value : '35', 10) || 35));
+      localStorage.setItem('runnerCardPrefs', JSON.stringify(prefs));
+      if (cachedProfile) renderRunnerProfile(cachedProfile);
+    }
+
+    function renderDeathClock(p, prefs) {
+      const box = document.getElementById('death-clock');
+      if (!prefs.deathclock) {
+        box.classList.remove('visible');
+        box.innerHTML = '';
+        return;
+      }
+      const age = prefs.age || 35;
+      const vo2 = p.peak_vo2_max || 42;
+      const vo2Baseline = Math.max(30, 52 - (age - 20) * 0.4);
+      const vo2Diff = vo2 - vo2Baseline;
+      const volBonus = Math.min(4, (p.weekly_avg_mi || 0) / 15);
+      const fitnessAge = Math.max(18, Math.min(95, Math.round(age - vo2Diff * 0.7 - volBonus)));
+      const avgLifespan = 78;
+      const deltaYears = Math.round((age - fitnessAge) * 0.65);
+      const estLifespan = Math.max(age + 5, Math.min(105, avgLifespan + deltaYears));
+
+      const ageDeg = (Math.min(100, age) / 100) * 360;
+      const fitDeg = (Math.min(100, fitnessAge) / 100) * 360;
+      const estDeg = (Math.min(100, estLifespan) / 100) * 360;
+      const avgDeg = (avgLifespan / 100) * 360;
+      const sign = deltaYears >= 0 ? '+' : '';
+
+      box.classList.add('visible');
+      box.innerHTML = `
+        <svg width="106" height="106" viewBox="0 0 110 110" aria-hidden="true">
+          <circle cx="55" cy="55" r="48" fill="#ffffff" stroke="#cbd5e1" stroke-width="2.5" />
+          <text x="55" y="18" text-anchor="middle" font-size="8" fill="#64748b">0</text>
+          <text x="95" y="58" text-anchor="middle" font-size="8" fill="#64748b">25</text>
+          <text x="55" y="99" text-anchor="middle" font-size="8" fill="#64748b">50</text>
+          <text x="15" y="58" text-anchor="middle" font-size="8" fill="#64748b">75</text>
+          <line x1="55" y1="11" x2="55" y2="17" stroke="#94a3b8" stroke-width="2" transform="rotate(${avgDeg} 55 55)" />
+          <circle cx="55" cy="11" r="3.5" fill="#047857" transform="rotate(${estDeg} 55 55)" />
+          <line x1="55" y1="55" x2="55" y2="22" stroke="#0f172a" stroke-width="3" stroke-linecap="round" transform="rotate(${ageDeg} 55 55)" />
+          <line x1="55" y1="55" x2="55" y2="17" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" transform="rotate(${fitDeg} 55 55)" />
+          <circle cx="55" cy="55" r="3.5" fill="#0f172a" />
+        </svg>
+        <div class="clock-meta">
+          <div><strong>Death Clock</strong> &mdash; Est. Lifespan: <strong class="mono">${estLifespan} yrs</strong> (${sign}${deltaYears} yrs vs. ${avgLifespan} avg)</div>
+          <div class="clock-legend mono">
+            <span class="dot-age">&#9644; Age: ${age}</span>
+            <span class="dot-fit">&#9644; Fitness: ${fitnessAge}</span>
+            <span class="dot-est">&#9679; Est: ${estLifespan}</span>
+          </div>
+          <div style="font-size:0.74rem; margin-top:0.3rem;">Easter-egg estimate from VO2 max &amp; weekly volume &mdash; for fun, not medical advice.</div>
+        </div>
+      `;
+    }
+
+    function renderRunnerProfile(p) {
+      const prefs = getCardPrefs();
+      document.getElementById('runner-profile').classList.add('visible');
+      document.getElementById('profile-meta').textContent = `Last ${p.total_runs} synced runs`;
+
+      const series = p.weekly_series || [];
+      const maxMi = Math.max(...series.map(w => w.distance_mi), 1);
+      const sparkHtml = series.length
+        ? `<div class="spark-wrap" title="Recent weekly mileage trend">${series.map(w => `<div class="spark-bar" style="height:${Math.max(12, Math.round((w.distance_mi / maxMi) * 100))}%" title="${w.week}: ${w.distance_mi} mi"></div>`).join('')}</div>`
+        : '';
+
+      const focusTiles = [];
+      if (prefs.weekly) focusTiles.push(`<div class="focus-tile"><div class="stat-label">Weekly Avg</div><div class="stat-val">${p.weekly_avg_mi} <span style="font-size:0.82rem; font-weight:500; color:var(--muted);">mi</span></div>${sparkHtml}</div>`);
+      if (prefs.vo2) focusTiles.push(`<div class="focus-tile vo2"><div class="stat-label">Peak VO2 Max</div><div class="stat-val">${p.peak_vo2_max ?? '—'}</div></div>`);
+      if (prefs.ef) focusTiles.push(`<div class="focus-tile ef"><div class="stat-label">Aerobic Eff.</div><div class="stat-val">${p.avg_efficiency ?? '—'}</div></div>`);
+      document.getElementById('focus-grid').innerHTML = focusTiles.join('');
+
+      const glanceTiles = [];
+      if (prefs.longest) glanceTiles.push(`<div class="stat"><div class="stat-label">Longest Run</div><div class="stat-val">${p.longest_run_mi} mi</div></div>`);
+      if (prefs.climb) glanceTiles.push(`<div class="stat"><div class="stat-label">Total Climb</div><div class="stat-val">${p.total_elevation_m} m</div></div>`);
+      glanceTiles.push(`<div class="stat"><div class="stat-label">Weekly Avg (km)</div><div class="stat-val">${p.weekly_avg_km} km</div></div>`);
+      document.getElementById('profile-grid').innerHTML = glanceTiles.join('');
+
+      const efforts = prefs.efforts
+        ? Object.entries(p.best_efforts || {}).map(([k, v]) => `<span class="effort-tag">${k.toUpperCase()} &bull; ${v.pace}</span>`).join('')
+        : '';
+      document.getElementById('profile-efforts').innerHTML = efforts;
+      renderDeathClock(p, prefs);
+    }
+
+    async function loadRunnerProfile() {
+      try {
+        const res = await fetch('/api/runner-profile?limit=100');
+        if (!res.ok) return;
+        const p = await res.json();
+        if (p.error || !p.total_runs) return;
+        cachedProfile = p;
+        renderRunnerProfile(p);
+      } catch (_) {}
+    }
+
+    function calcFuel() {
+      const wt = parseFloat(document.getElementById('calc-wt').value) || 160;
+      const unit = document.getElementById('calc-unit').value;
+      const kg = unit === 'lb' ? wt * 0.453592 : wt;
+      const mode = document.getElementById('calc-int').value;
+      let carbsLow = 30, carbsHigh = 45, fluidMl = Math.round(kg * 7), sodium = 500;
+      if (mode === 'long') { carbsLow = 60; carbsHigh = 75; fluidMl = Math.round(kg * 8.5); sodium = 700; }
+      if (mode === 'race') { carbsLow = 75; carbsHigh = 95; fluidMl = Math.round(kg * 10); sodium = 900; }
+      const fluidOz = Math.round(fluidMl / 29.5735);
+      document.getElementById('calc-out').textContent =
+        `${Math.round(kg)} kg target/hr: ${carbsLow}–${carbsHigh}g carbs • ${fluidMl} ml (${fluidOz} oz) fluids • ~${sodium} mg sodium`;
+    }
+
+    function getTonePrefs() {
+      try {
+        const p = JSON.parse(localStorage.getItem('coachTonePrefs') || '{}');
+        return { mode: p.mode === 'legends' ? 'legends' : 'apps', level: Number.isInteger(p.level) ? p.level : 5 };
+      } catch (_) { return { mode: 'apps', level: 5 }; }
+    }
+
+    function renderToneUI() {
+      const t = getTonePrefs();
+      const appsBtn = document.getElementById('tone-mode-apps');
+      const legBtn = document.getElementById('tone-mode-legends');
+      if (appsBtn && legBtn) {
+        appsBtn.style.borderColor = t.mode === 'apps' ? 'var(--primary)' : 'var(--border-strong)';
+        appsBtn.style.color = t.mode === 'apps' ? 'var(--primary)' : 'var(--text)';
+        legBtn.style.borderColor = t.mode === 'legends' ? 'var(--primary)' : 'var(--border-strong)';
+        legBtn.style.color = t.mode === 'legends' ? 'var(--primary)' : 'var(--text)';
+      }
+      document.getElementById('tone-left-lbl').textContent = t.mode === 'legends' ? '0: David Goggins' : '0: Naughty (Garmin)';
+      document.getElementById('tone-right-lbl').textContent = t.mode === 'legends' ? '11: Andy Glaze' : '11: Nice (Strava)';
+      document.getElementById('tone-val-lbl').textContent = `${t.level} / 11`;
+      document.getElementById('tone-slider').value = String(t.level);
+      const badge = document.getElementById('active-tone-badge');
+      if (badge) badge.textContent = (t.mode === 'legends' ? 'Goggins/Glaze' : 'Garmin/Strava') + ` ${t.level}/11`;
+    }
+
+    function setToneMode(mode) {
+      const t = getTonePrefs();
+      localStorage.setItem('coachTonePrefs', JSON.stringify({ mode, level: t.level }));
+      renderToneUI();
+    }
+
+    function saveTonePrefs() {
+      const t = getTonePrefs();
+      const level = parseInt(document.getElementById('tone-slider').value, 10);
+      localStorage.setItem('coachTonePrefs', JSON.stringify({ mode: t.mode, level: isNaN(level) ? 5 : level }));
+      renderToneUI();
+    }
+
+    let cyclesCache = [];
+
+    async function loadCycles() {
+      try {
+        const res = await fetch('/api/cycles');
+        if (!res.ok) return;
+        const d = await res.json();
+        cyclesCache = d.cycles || [];
+        const sel = document.getElementById('cycle-select');
+        sel.innerHTML = cyclesCache.map((c, idx) => `<option value="${idx}">${escapeHtml(c.name)} (${escapeHtml(c.priority)})</option>`).join('');
+        renderSelectedCycle();
+      } catch (_) {}
+    }
+
+    function renderSelectedCycle() {
+      const idx = parseInt(document.getElementById('cycle-select').value, 10) || 0;
+      const c = cyclesCache[idx];
+      if (!c) return;
+      const badge = document.getElementById('cycle-prio');
+      badge.className = 'prio-badge prio-' + (c.priority || 'A');
+      badge.textContent = c.priority === 'A' ? 'A Race — Full Build' : (c.priority === 'B' ? 'B Race — Tune-Up' : 'C Race — Standalone');
+      document.getElementById('cycle-race-meta').textContent = c.race_date ? `Target: ${c.race_date}` : '';
+      document.getElementById('block-list').innerHTML = (c.blocks || []).map(b => `
+        <li class="block-item">
+          <div class="block-top">
+            <span class="block-name">${escapeHtml(b.name)}</span>
+            <span class="block-dates">${escapeHtml(b.weeks || '')}</span>
+          </div>
+          <div class="block-focus">${escapeHtml(b.focus || '')}${b.target ? ' &bull; <strong>' + escapeHtml(b.target) + '</strong>' : ''}</div>
+        </li>
+      `).join('');
+    }
+
+    async function addCycle() {
+      const name = document.getElementById('new-cycle-name').value.trim();
+      const priority = document.getElementById('new-cycle-prio').value;
+      const race_date = document.getElementById('new-cycle-date').value || null;
+      if (!name) return;
+      const blocks = priority === 'A'
+        ? [
+            { name: 'Block 1: Aerobic Base & Ramp', weeks: 'Weeks 1–4', focus: 'Easy volume + strides + 2x/wk light sub-threshold', target: 'Progressive volume' },
+            { name: 'Block 2: Sub-Threshold & Durability', weeks: 'Weeks 5–10', focus: '2x/wk sub-threshold + HR-guided long runs', target: 'Peak aerobic load' },
+            { name: 'Block 3: Race-Specific Sharpening', weeks: 'Weeks 11–14', focus: 'Goal-pace blocks inside long runs', target: 'Race specificity' },
+            { name: 'Block 4: Taper & Race Week', weeks: 'Weeks 15–16', focus: 'Volume drop 25–40%, maintain light rhythm', target: 'Fresh legs' }
+          ]
+        : [
+            { name: priority === 'B' ? 'Tune-Up Integration' : 'Standalone Focus Block', weeks: '2–4 Weeks', focus: 'Slots into main season without disrupting A-race durability', target: 'Controlled effort' }
+          ];
+      await fetch('/api/cycles', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ name, priority, race_date, blocks })
+      });
+      document.getElementById('new-cycle-name').value = '';
+      await loadCycles();
+      document.getElementById('cycle-select').value = String(cyclesCache.length - 1);
+      renderSelectedCycle();
+    }
+
+    async function saveApiKey() {
+      const el = document.getElementById('api-key-status');
+      const res = await fetch('/api/credentials', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          garmin_personal_api_key: document.getElementById('api-key').value,
+          garmin_personal_api_key_expires_at: document.getElementById('api-exp').value || null
+        })
+      });
+      const data = await res.json();
+      el.className = data.error ? 'msg err' : 'msg';
+      el.textContent = data.error || 'Saved! Your Garmin Personal API Key is synced.';
+      refreshHealth();
+    }
+
+    async function saveByokKey() {
+      const el = document.getElementById('byok-status');
+      const keyVal = document.getElementById('byok-gemini').value.trim();
+      if (!keyVal) {
+        el.className = 'msg err';
+        el.textContent = 'Enter a Gemini API key first.';
+        return;
+      }
+      const res = await fetch('/api/credentials', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ gemini_api_key: keyVal })
+      });
+      const data = await res.json();
+      el.className = data.error ? 'msg err' : 'msg';
+      el.textContent = data.error || 'Saved! Unlimited web chat using your personal Gemini key.';
+      document.getElementById('byok-gemini').value = '';
+      refreshHealth();
+    }
+
+    async function clearByokKey() {
+      const el = document.getElementById('byok-status');
+      const res = await fetch('/api/credentials', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ clear_gemini_api_key: true })
+      });
+      const data = await res.json();
+      el.className = data.error ? 'msg err' : 'msg';
+      el.textContent = data.error || 'Cleared personal Gemini key (using server key).';
+      refreshHealth();
+    }
+
+    async function login() {
+      const el = document.getElementById('auth-status');
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          email: document.getElementById('email').value,
+          password: document.getElementById('password').value
+        })
+      });
+      const data = await res.json();
+      if (data.status === 'mfa_required') {
+        document.getElementById('mfa-box').style.display = 'block';
+        el.className = 'msg';
+        el.textContent = 'Enter the MFA code sent by Garmin.';
+      } else if (data.status === 'authenticated') {
+        el.className = 'msg';
+        el.textContent = 'Garmin Login Synced!';
+      } else {
+        el.className = 'msg err';
+        el.textContent = data.error || JSON.stringify(data);
+      }
+      refreshHealth();
+    }
+
+    async function submitMfa() {
+      const el = document.getElementById('auth-status');
+      const res = await fetch('/api/auth/mfa', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ code: document.getElementById('mfa').value })
+      });
+      const data = await res.json();
+      el.className = data.error ? 'msg err' : 'msg';
+      el.textContent = data.status === 'authenticated' ? 'Garmin Login Synced!' : (data.error || JSON.stringify(data));
+      refreshHealth();
+    }
+
+    const chatHistory = [];
+
+    function appendChatMsg(role, htmlOrText, isHtml = false) {
+      const box = document.getElementById('coach-reply');
+      const div = document.createElement('div');
+      div.className = 'chat-msg ' + role;
+      const lbl = document.createElement('div');
+      lbl.className = 'chat-role';
+      lbl.textContent = role === 'user' ? 'You' : 'Orren';
+      const body = document.createElement('div');
+      body.className = 'chat-body';
+      if (isHtml) body.innerHTML = htmlOrText;
+      else body.textContent = htmlOrText;
+      div.appendChild(lbl);
+      div.appendChild(body);
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+      return body;
+    }
+
+    async function askCoach(evt) {
+      evt.preventDefault();
+      const input = document.getElementById('prompt');
+      const promptText = input.value.trim();
+      if (!promptText) return;
+      const btn = document.getElementById('ask-btn');
+      btn.disabled = true;
+      btn.textContent = '...';
+      input.value = '';
+
+      appendChatMsg('user', promptText, false);
+      const replyEl = appendChatMsg('coach', '<div class="typing-dots"><span></span><span></span><span></span></div>', true);
+      const box = document.getElementById('coach-reply');
+      try {
+        const tone = getTonePrefs();
+        const res = await fetch('/api/coach', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            prompt: promptText,
+            skill_id: activeSkillId,
+            history: chatHistory.slice(-6),
+            tone_mode: tone.mode,
+            tone_level: tone.level
+          })
+        });
+        const text = await res.text();
+        let data = {};
+        try { data = JSON.parse(text); } catch (_) { data = { error: text || `HTTP ${res.status}` }; }
+        const answer = data.reply || data.error || JSON.stringify(data, null, 2);
+        replyEl.innerHTML = renderSafeMarkdown(answer);
+        if (typeof data.daily_chat_limit === 'number') {
+          updateQuotaBadge(data.daily_chat_limit, data.daily_chat_used, data.used_byok);
+        }
+        if (data.reply) {
+          chatHistory.push({ role: 'user', text: promptText }, { role: 'coach', text: data.reply });
+        }
+        box.scrollTop = box.scrollHeight;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Send';
+      }
+    }
+
+    function parseTimeSec(raw) {
+      const parts = String(raw || '').trim().split(':').map(Number);
+      if (parts.some(n => isNaN(n) || n < 0)) return 0;
+      if (parts.length === 2) return parts[0] * 60 + parts[1];
+      if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+      return 0;
+    }
+
+    function fmtTime(sec) {
+      const s = Math.max(0, Math.round(sec));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const rem = s % 60;
+      if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+      return `${m}:${String(rem).padStart(2, '0')}`;
+    }
+
+    function vo2FromVelocity(v) {
+      return -4.60 + 0.182258 * v + 0.000104 * v * v;
+    }
+
+    function pctVo2Max(tMin) {
+      return 0.8 + 0.1894393 * Math.exp(-0.012778 * tMin) + 0.2989558 * Math.exp(-0.1932605 * tMin);
+    }
+
+    function velocityFromVo2(vo2) {
+      const a = 0.000104, b = 0.182258, c = -4.60 - vo2;
+      return (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a);
+    }
+
+    function solveRaceTimeMin(vdot, distM) {
+      let lo = 1.0, hi = 600.0;
+      for (let i = 0; i < 40; i++) {
+        const mid = (lo + hi) / 2;
+        const est = vo2FromVelocity(distM / mid) / pctVo2Max(mid);
+        if (est > vdot) lo = mid; else hi = mid;
+      }
+      return (lo + hi) / 2;
+    }
+
+    function calcVdot() {
+      const out = document.getElementById('vdot-out');
+      if (!out) return;
+      const distM = parseFloat(document.getElementById('vdot-dist').value) || 5000;
+      const sec = parseTimeSec(document.getElementById('vdot-time').value);
+      if (sec < 60) {
+        out.innerHTML = '<div class="calc-out">Enter a valid race time (e.g. 18:30 or 3:05:00).</div>';
+        return;
+      }
+      const tMin = sec / 60.0;
+      const vdot = vo2FromVelocity(distM / tMin) / pctVo2Max(tMin);
+      const vdotRound = Math.round(vdot * 10) / 10;
+
+      const races = [
+        ['Mile', 1609.344],
+        ['5K', 5000],
+        ['10K', 10000],
+        ['Half Marathon', 21097.5],
+        ['Marathon', 42195]
+      ];
+      const raceRows = races.map(([name, d]) => {
+        const rm = solveRaceTimeMin(vdot, d);
+        const pMi = (rm * 60) / (d / 1609.344);
+        const pKm = (rm * 60) / (d / 1000);
+        return `<tr><td><strong>${name}</strong></td><td class="mono">${fmtTime(rm * 60)}</td><td class="mono">${fmtTime(pMi)}/mi</td><td class="mono">${fmtTime(pKm)}/km</td></tr>`;
+      }).join('');
+
+      const paces = [
+        ['Easy (E)', 0.65, 0.78],
+        ['Marathon (M)', 0.80, 0.84],
+        ['Threshold (T)', 0.88, 0.88],
+        ['Interval (I)', 0.98, 1.00],
+        ['Repetition (R)', 1.05, 1.10]
+      ];
+      const paceRows = paces.map(([label, loF, hiF]) => {
+        const vLo = velocityFromVo2(vdot * loF);
+        const vHi = velocityFromVo2(vdot * hiF);
+        const miHi = 1609.344 / vLo * 60;
+        const miLo = 1609.344 / vHi * 60;
+        const kmHi = 1000 / vLo * 60;
+        const kmLo = 1000 / vHi * 60;
+        const miStr = loF === hiF ? `${fmtTime(miLo)}/mi` : `${fmtTime(miLo)}–${fmtTime(miHi)}/mi`;
+        const kmStr = loF === hiF ? `${fmtTime(kmLo)}/km` : `${fmtTime(kmLo)}–${fmtTime(kmHi)}/km`;
+        return `<tr><td><strong>${label}</strong></td><td class="mono">${miStr}</td><td class="mono">${kmStr}</td></tr>`;
+      }).join('');
+
+      out.innerHTML = `
+        <div><span class="vdot-score mono">Estimated VDOT: ${vdotRound}</span></div>
+        <table class="vdot-table">
+          <thead><tr><th>Equivalent Race</th><th>Time</th><th>Pace / mi</th><th>Pace / km</th></tr></thead>
+          <tbody>${raceRows}</tbody>
+        </table>
+        <table class="vdot-table">
+          <thead><tr><th>Training Zone</th><th>Pace / mi</th><th>Pace / km</th></tr></thead>
+          <tbody>${paceRows}</tbody>
+        </table>
+      `;
+    }
+
+    syncPrefCheckboxes();
+    renderToneUI();
+    calcFuel();
+    calcVdot();
+    loadCycles();
+    refreshHealth();
+  </script>
+</body>
+</html>
+"""
+
+
+def create_web_app(
+    settings: Settings,
+    connector: GarminConnector | None = None,
+    *,
+    user_store: EncryptedUserStore | None = None,
+    genai_client_factory: Callable[[str], Any] | None = None,
+) -> Starlette:
+    """Create the Starlette browser UI application ('Cryptid Running's Coach: Orren')."""
+    default_conn = connector or GarminConnector(settings)
+    store = user_store or EncryptedUserStore(
+        database_url=settings.database_url,
+        encryption_key=settings.encryption_key,
+    )
+    client_factory = genai_client_factory or (lambda api_key: genai.Client(api_key=api_key))
+    auth0_verifier: Auth0TokenVerifier | None = None
+    if settings.mcp_auth_mode == "auth0" and settings.auth0_domain and settings.auth0_audience:
+        auth0_verifier = Auth0TokenVerifier(settings.auth0_domain, settings.auth0_audience)
+    daily_chat_counts: dict[tuple[str, str], int] = {}
+
+    async def _resolve_user_id(request: Request) -> str:
+        auth_header = request.headers.get("authorization", "")
+        if auth0_verifier is not None and auth_header.lower().startswith("bearer "):
+            token = auth_header.split(" ", 1)[1].strip()
+            verified = await auth0_verifier.verify_token(token)
+            if verified is not None:
+                return verified.client_id
+        return request.headers.get("x-user-id") or "default"
+
+    def _connector_for_user(user_id: str) -> GarminConnector:
+        stored = store.get(user_id)
+        if settings.alpha_mode:
+            # Strict multi-user isolation: never fall back to the server owner's .env Garmin credentials
+            user_settings = settings.model_copy(
+                update={
+                    "garmin_personal_api_key": stored.garmin_personal_api_key if stored else None,
+                    "garmin_personal_api_key_expires_at": (
+                        stored.garmin_personal_api_key_expires_at if stored else None
+                    ),
+                    "garmin_email": stored.garmin_email if stored else None,
+                }
+            )
+            personal = (
+                GarminPersonalAPIClient(user_settings.garmin_personal_api_key)
+                if user_settings.garmin_personal_api_key
+                else None
+            )
+            return GarminConnector(
+                user_settings,
+                personal_client=personal,
+                web_client=GarminWebClient(email=user_settings.garmin_email),
+            )
+
+        if stored is None:
+            return default_conn
+
+        user_settings = settings.model_copy(
+            update={
+                "garmin_personal_api_key": stored.garmin_personal_api_key or settings.garmin_personal_api_key,
+                "garmin_personal_api_key_expires_at": (
+                    stored.garmin_personal_api_key_expires_at or settings.garmin_personal_api_key_expires_at
+                ),
+                "garmin_email": stored.garmin_email or settings.garmin_email,
+            }
+        )
+        personal = (
+            GarminPersonalAPIClient(user_settings.garmin_personal_api_key)
+            if user_settings.garmin_personal_api_key
+            else None
+        )
+        web = default_conn.web_client if user_id == "default" else GarminWebClient(email=user_settings.garmin_email)
+        return GarminConnector(user_settings, personal_client=personal, web_client=web)
+
+    async def index(_request: Request) -> HTMLResponse:
+        return HTMLResponse(INDEX_HTML)
+
+    async def health(request: Request) -> JSONResponse:
+        from datetime import datetime, timezone
+
+        user_id = await _resolve_user_id(request)
+        conn = _connector_for_user(user_id)
+        stored = store.get(user_id)
+        garmin_ok = conn.personal_client is not None or conn.web_client.is_authenticated
+        has_byok = bool(stored and stored.gemini_api_key)
+        gemini_ok = has_byok or bool(settings.gemini_api_key)
+        today_key = (user_id, datetime.now(timezone.utc).date().isoformat())
+        used = daily_chat_counts.get(today_key, 0)
+        remaining = max(0, settings.daily_chat_limit - used) if (settings.daily_chat_limit > 0 and not has_byok) else None
+        raw_email = (stored.garmin_email if stored and stored.garmin_email else conn.settings.garmin_email) or ""
+        user_name = raw_email.split("@")[0] if "@" in raw_email else (raw_email or ("Garmin User" if garmin_ok else None))
+        last_synced = (stored.updated_at if stored and stored.updated_at else datetime.now(timezone.utc).isoformat()) if garmin_ok else None
+        return JSONResponse(
+            {
+                "status": "ok",
+                "service": "Cryptid Running's Coach: Orren",
+                "user_id": user_id,
+                "garmin_email": raw_email or None,
+                "garmin_user_name": user_name,
+                "last_synced_at": last_synced,
+                "garmin_api_ok": garmin_ok,
+                "gemini_api_ok": gemini_ok,
+                "has_byok_gemini_key": has_byok,
+                "daily_chat_limit": settings.daily_chat_limit,
+                "daily_chat_used": used,
+                "daily_chat_remaining": remaining,
+                "alpha_mode": settings.alpha_mode,
+                "auth0_configured": bool(settings.auth0_domain and settings.auth0_audience),
+                "personal_api_configured": conn.personal_client is not None,
+                "web_sso_authenticated": conn.web_client.is_authenticated,
+                "gemini_model": settings.gemini_model,
+                "api_key_warning": conn.settings.api_key_expiration_warning(),
+            }
+        )
+
+    async def get_credentials(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        creds = store.get(user_id)
+        if creds is None:
+            return JSONResponse({"user_id": user_id, "configured": False})
+        return JSONResponse({"configured": True, **creds.public_summary()})
+
+    async def save_credentials(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        body = await request.json()
+        existing = store.get(user_id) or UserCredentials(user_id=user_id)
+        api_key = body.get("garmin_personal_api_key")
+        if api_key is not None and str(api_key).strip():
+            existing.garmin_personal_api_key = str(api_key).strip()
+        if "garmin_personal_api_key_expires_at" in body:
+            existing.garmin_personal_api_key_expires_at = body["garmin_personal_api_key_expires_at"] or None
+        if "garmin_email" in body and body["garmin_email"]:
+            existing.garmin_email = str(body["garmin_email"]).strip()
+        if body.get("clear_gemini_api_key"):
+            existing.gemini_api_key = None
+        elif body.get("gemini_api_key") is not None and str(body["gemini_api_key"]).strip():
+            existing.gemini_api_key = str(body["gemini_api_key"]).strip()
+        store.save(existing)
+        return JSONResponse({"status": "saved", **existing.public_summary()})
+
+    async def auth_login(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        conn = _connector_for_user(user_id)
+        body = await request.json()
+        email = str(body.get("email") or "").strip()
+        password = str(body.get("password") or "")
+        if not email or not password:
+            return JSONResponse({"error": "email and password are required"}, status_code=400)
+        try:
+            result = conn.web_client.start_browser_login(email, password)
+            if result.get("status") == "authenticated":
+                existing = store.get(user_id) or UserCredentials(user_id=user_id)
+                existing.garmin_email = email
+                store.save(existing)
+            return JSONResponse(result)
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def auth_mfa(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        conn = _connector_for_user(user_id)
+        body = await request.json()
+        code = str(body.get("code") or "").strip()
+        if not code:
+            return JSONResponse({"error": "code is required"}, status_code=400)
+        try:
+            result = conn.web_client.complete_mfa(code)
+            return JSONResponse(result)
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def analytics_endpoint(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        conn = _connector_for_user(user_id)
+        limit = int(request.query_params.get("limit", "100"))
+        try:
+            resp = conn.get_activities(start=0, limit=limit)
+            summary = analyze_running_history(resp.get("data") or [])
+            return JSONResponse(summary)
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=500)
+
+    async def year_in_sport_endpoint(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        conn = _connector_for_user(user_id)
+        limit = int(request.query_params.get("limit", "300"))
+        year_param = request.query_params.get("year")
+        year = int(year_param) if year_param else None
+        try:
+            resp = conn.get_activities(start=0, limit=limit)
+            report = build_year_in_sport(resp.get("data") or [], year=year)
+            return JSONResponse(report)
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=500)
+
+    async def rpg_stats_endpoint(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        conn = _connector_for_user(user_id)
+        limit = int(request.query_params.get("limit", "300"))
+        try:
+            resp = conn.get_activities(start=0, limit=limit)
+            stats = build_rpg_stats(resp.get("data") or [])
+            return JSONResponse(stats)
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=500)
+
+    async def runner_profile_endpoint(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        conn = _connector_for_user(user_id)
+        limit = int(request.query_params.get("limit", "100"))
+        try:
+            resp = conn.get_activities(start=0, limit=limit)
+            activities = resp.get("data") or []
+            summary = analyze_running_history(activities)
+            total_elev = round(sum(v["elevation_gain_m"] for v in summary["yearly_rollups"].values()), 1)
+            longest_km = (summary["longest_run"] or {}).get("distance_km", 0.0)
+            weekly_items = list(summary["weekly_rollups"].items())[-8:]
+            weekly_series = [
+                {"week": wk, "distance_mi": vals["distance_mi"], "distance_km": vals["distance_km"]}
+                for wk, vals in weekly_items
+            ]
+            return JSONResponse(
+                {
+                    "total_runs": summary["total_runs"],
+                    "weekly_avg_km": summary["weekly_averages"]["avg_distance_km"],
+                    "weekly_avg_mi": summary["weekly_averages"]["avg_distance_mi"],
+                    "weekly_series": weekly_series,
+                    "longest_run_km": longest_km,
+                    "longest_run_mi": round(longest_km * 0.621371, 2),
+                    "total_elevation_m": total_elev,
+                    "peak_vo2_max": summary["vo2_max"]["peak"],
+                    "avg_efficiency": summary["aerobic_efficiency"]["average_ef"],
+                    "best_efforts": summary["best_efforts"],
+                }
+            )
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=500)
+
+    DEFAULT_CYCLES = [
+        {
+            "id": "spring-2027-marathon",
+            "name": "Spring 2027 — Boston Marathon",
+            "priority": "A",
+            "race_date": "2027-04-17",
+            "blocks": [
+                {"name": "Block 1: Base & Safe Ramp", "weeks": "Weeks 1–4 (Dec–Jan)", "focus": "Ramp 40 -> 65 mi/wk, 2x sub-threshold, HR-paced trail long runs", "target": "40–65 mi/wk"},
+                {"name": "Block 2: Sub-Threshold & B-Race 5K", "weeks": "Weeks 5–11 (Jan–Mar)", "focus": "Sustained sub-threshold + strides + Bond Brothers 5K (B Race, Mar 6)", "target": "60–65 mi/wk"},
+                {"name": "Block 3: Marathon-Specific Blocks", "weeks": "Weeks 12–15 (Mar–Apr)", "focus": "2x6 mi MP, 6x5K MP, 3x15 min LT", "target": "60–65 mi/wk"},
+                {"name": "Block 4: Clean 12–14 Day Taper", "weeks": "Weeks 16–17 (Apr)", "focus": "Protect freshness — no all-out long efforts inside 14 days", "target": "35–45 mi/wk"},
+            ],
+        },
+        {
+            "id": "summer-2027-mile",
+            "name": "Summer 2027 — Best Mile Block",
+            "priority": "C",
+            "race_date": "2027-08-15",
+            "blocks": [
+                {"name": "Post-Marathon Recovery", "weeks": "Weeks 1–3 (May)", "focus": "Easy aerobic jogging, zero pressure, restore legs", "target": "25–35 mi/wk"},
+                {"name": "Speed & Mile Economy", "weeks": "Weeks 4–12 (Jun–Aug)", "focus": "Short track reps (200m–800m), strides, sub-threshold maintenance", "target": "40–50 mi/wk"},
+            ],
+        },
+    ]
+
+    async def get_cycles(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        creds = store.get(user_id)
+        if creds and creds.training_cycles_json:
+            try:
+                return JSONResponse({"cycles": json.loads(creds.training_cycles_json)})
+            except Exception:
+                pass
+        return JSONResponse({"cycles": DEFAULT_CYCLES})
+
+    async def save_cycle(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        body = await request.json()
+        name = str(body.get("name") or "").strip()
+        if not name:
+            return JSONResponse({"error": "name is required"}, status_code=400)
+        existing = store.get(user_id) or UserCredentials(user_id=user_id)
+        cycles: list[dict[str, Any]] = list(DEFAULT_CYCLES)
+        if existing.training_cycles_json:
+            try:
+                cycles = json.loads(existing.training_cycles_json)
+            except Exception:
+                pass
+        new_cycle = {
+            "id": body.get("id") or f"cycle-{len(cycles) + 1}",
+            "name": name,
+            "priority": str(body.get("priority") or "A").upper()[:1],
+            "race_date": body.get("race_date") or None,
+            "blocks": body.get("blocks") or [],
+        }
+        cycles.append(new_cycle)
+        existing.training_cycles_json = json.dumps(cycles)
+        store.save(existing)
+        return JSONResponse({"status": "saved", "cycle": new_cycle, "cycles": cycles})
+
+    async def skills_endpoint(_request: Request) -> JSONResponse:
+        return JSONResponse({"skills": list_skills()})
+
+    async def get_profile(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        creds = store.get(user_id)
+        return JSONResponse({"user_id": user_id, "athlete_profile": creds.athlete_profile if creds else ""})
+
+    async def save_profile(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        body = await request.json()
+        existing = store.get(user_id) or UserCredentials(user_id=user_id)
+        existing.athlete_profile = str(body.get("athlete_profile") or "").strip() or None
+        store.save(existing)
+        return JSONResponse({"status": "saved", "has_athlete_profile": bool(existing.athlete_profile)})
+
+    async def watch_briefing_endpoint(request: Request) -> JSONResponse:
+        """Compact JSON briefing for Garmin Connect IQ Glance / Widget (<=160 char note)."""
+        from datetime import datetime, timezone
+
+        user_id = await _resolve_user_id(request)
+        conn = _connector_for_user(user_id)
+        stored = store.get(user_id)
+        today = datetime.now(timezone.utc).date().isoformat()
+
+        last_run_str = "No recent runs"
+        readiness = "GREEN"
+        hrv_avg: int | None = None
+        last_rpe: dict[str, Any] | None = None
+
+        if stored and stored.last_rpe_json:
+            try:
+                last_rpe = json.loads(stored.last_rpe_json)
+            except Exception:
+                last_rpe = None
+
+        try:
+            acts = conn.get_activities(start=0, limit=1).get("data") or []
+            if acts:
+                a = acts[0]
+                dist_mi = round(float(a.get("distance") or 0.0) / 1609.344, 1)
+                hr = int(a.get("averageHR") or 0)
+                last_run_str = f"{dist_mi}mi" + (f" @ {hr}bpm" if hr else "")
+        except Exception:
+            readiness = "SYNC"
+
+        try:
+            hrv_resp = conn.get_hrv(today).get("data") or {}
+            summary = hrv_resp.get("hrvSummary") if isinstance(hrv_resp, dict) else {}
+            if isinstance(summary, dict) and summary.get("lastNightAvg"):
+                hrv_avg = int(summary["lastNightAvg"])
+                status = str(summary.get("status") or "").upper()
+                if status in ("LOW", "POOR"):
+                    readiness = "YELLOW"
+        except Exception:
+            pass
+
+        if last_rpe and (last_rpe.get("feel") == "cooked" or int(last_rpe.get("rpe") or 0) >= 5):
+            readiness = "YELLOW"
+
+        if readiness == "SYNC":
+            note = "Sync Garmin Personal API key in Orren Account & Setup."
+        elif readiness == "YELLOW":
+            note = f"Last: {last_run_str}. Recovery flagged—keep today easy Z1-Z2."
+        else:
+            note = f"Last: {last_run_str}. Readiness steady—good to go as planned."
+
+        return JSONResponse(
+            {
+                "title": "Orren",
+                "readiness": readiness,
+                "last_run": last_run_str,
+                "hrv_avg": hrv_avg,
+                "last_rpe": last_rpe,
+                "note": note[:160],
+            }
+        )
+
+    async def watch_rpe_endpoint(request: Request) -> JSONResponse:
+        """Accept 1-tap post-run RPE / feel feedback from a Garmin Connect IQ watch widget."""
+        from datetime import datetime, timezone
+
+        user_id = await _resolve_user_id(request)
+        body = await request.json()
+        rpe_raw = body.get("rpe")
+        feel = str(body.get("feel") or "normal").strip().lower()
+        note = str(body.get("note") or "").strip()[:160]
+
+        if feel not in ("fresh", "normal", "cooked"):
+            return JSONResponse({"error": "feel must be 'fresh', 'normal', or 'cooked'"}, status_code=400)
+        rpe: int | None = None
+        if rpe_raw is not None:
+            try:
+                rpe = int(rpe_raw)
+            except (TypeError, ValueError):
+                return JSONResponse({"error": "rpe must be an integer 1-5"}, status_code=400)
+            if not 1 <= rpe <= 5:
+                return JSONResponse({"error": "rpe must be between 1 and 5"}, status_code=400)
+
+        payload = {
+            "rpe": rpe,
+            "feel": feel,
+            "note": note or None,
+            "recorded_at": datetime.now(timezone.utc).isoformat(),
+        }
+        existing = store.get(user_id) or UserCredentials(user_id=user_id)
+        existing.last_rpe_json = json.dumps(payload)
+        store.save(existing)
+        return JSONResponse({"status": "saved", "rpe": payload})
+
+    async def watch_checkin_endpoint(request: Request) -> JSONResponse:
+        """Ultra-short live workout/race/reroute check-in for Garmin Connect IQ watch button press."""
+        user_id = await _resolve_user_id(request)
+        body = await request.json()
+        mode = str(body.get("mode") or "workout").strip().lower()
+        if mode not in ("workout", "race", "reroute"):
+            return JSONResponse({"error": "mode must be 'workout', 'race', or 'reroute'"}, status_code=400)
+
+        hr = body.get("hr")
+        target_hr_max = body.get("target_hr_max")
+        pace_str = str(body.get("pace") or "").strip()
+        lap_num = body.get("lap")
+        distance_mi = body.get("distance_mi")
+        elapsed_min = body.get("elapsed_min")
+        lat = body.get("lat")
+        lon = body.get("lon")
+        note_in = str(body.get("note") or "").strip()
+
+        stored = store.get(user_id)
+        byok_key = stored.gemini_api_key if (stored and stored.gemini_api_key) else None
+        effective_gemini_key = byok_key or settings.gemini_api_key
+
+        # Instant deterministic fallback cue (guarantees <50ms response if AI unavailable or skipped)
+        if mode == "workout":
+            if hr is not None and target_hr_max is not None and float(hr) > float(target_hr_max):
+                diff = int(round(float(hr) - float(target_hr_max)))
+                cue = f"Set {lap_num or ''}: HR +{diff}bpm high ({hr}). Ease 10-15s/mi next rep.".strip()
+            else:
+                cue = f"Set {lap_num or ''}: On target ({hr or '--'}bpm, {pace_str or '--'}). Stay relaxed.".strip()
+        elif mode == "race":
+            fuel_due = bool(elapsed_min is not None and float(elapsed_min) >= 35)
+            cue = (
+                f"Mi {distance_mi or '--'} @ {hr or '--'}bpm. "
+                + ("Take 25-30g carbs + sip now." if fuel_due else "Hold steady rhythm, bank energy.")
+            )
+        else:
+            cue = (
+                f"Reroute ({note_in or 'short return'}) from {lat},{lon}: head toward nearest main road/trailhead."
+                if (lat is not None and lon is not None)
+                else f"Reroute ({note_in or 'adjust'}): keep easy Z1-Z2 effort and head straight back."
+            )
+
+        # Optional AI-generated ultra-short watch cue when requested or in reroute mode
+        use_ai = bool(body.get("use_ai", mode == "reroute"))
+        if use_ai and effective_gemini_key:
+            watch_prompt = (
+                "You are Coach Orren replying directly to a tiny Garmin watch screen during a live run.\n"
+                "HARD LIMIT: Reply in ONE short, ultra-concise sentence under 135 characters. No markdown, no intro.\n"
+                f"Mode: {mode}\n"
+                f"Live telemetry: HR={hr}, target_hr_max={target_hr_max}, pace={pace_str}, "
+                f"lap={lap_num}, distance_mi={distance_mi}, elapsed_min={elapsed_min}, "
+                f"gps=({lat},{lon}), runner_request={note_in}\n"
+            )
+            if stored and stored.athlete_profile:
+                watch_prompt += f"Athlete context: {stored.athlete_profile[:300]}\n"
+            try:
+                client = client_factory(effective_gemini_key)
+                resp = client.models.generate_content(model=settings.gemini_model, contents=watch_prompt)
+                ai_text = " ".join(str(getattr(resp, "text", "")).split()).strip()
+                if ai_text:
+                    cue = ai_text
+            except Exception:
+                pass
+
+        phone_url = (
+            f"https://www.google.com/maps/search/?api=1&query={lat},{lon}"
+            if (mode == "reroute" and lat is not None and lon is not None)
+            else "https://gemini.google.com/app"
+        )
+        return JSONResponse(
+            {
+                "mode": mode,
+                "cue": cue[:140],
+                "phone_handoff_url": phone_url,
+            }
+        )
+
+    async def coach_endpoint(request: Request) -> JSONResponse:
+        from datetime import datetime, timezone
+
+        user_id = await _resolve_user_id(request)
+        conn = _connector_for_user(user_id)
+        body = await request.json()
+        prompt = str(body.get("prompt") or "").strip()
+        skill_id = body.get("skill_id")
+        tone_mode = body.get("tone_mode")
+        tone_level = body.get("tone_level")
+        if not prompt:
+            return JSONResponse({"error": "prompt is required"}, status_code=400)
+
+        stored = store.get(user_id)
+        byok_key = stored.gemini_api_key if (stored and stored.gemini_api_key) else None
+        effective_gemini_key = byok_key or settings.gemini_api_key
+        if not effective_gemini_key:
+            return JSONResponse({"error": "GEMINI_API_KEY is not configured"}, status_code=400)
+
+        today_key = (user_id, datetime.now(timezone.utc).date().isoformat())
+        used = daily_chat_counts.get(today_key, 0)
+        if not byok_key and settings.daily_chat_limit > 0 and used >= settings.daily_chat_limit:
+            return JSONResponse(
+                {
+                    "error": (
+                        f"Daily shared chat limit reached ({settings.daily_chat_limit}/day). "
+                        "Add your own free Gemini API key in Account & Setup for unlimited web chat, "
+                        "or connect /mcp to gemini.google.com."
+                    ),
+                    "daily_chat_limit": settings.daily_chat_limit,
+                    "daily_chat_used": used,
+                    "daily_chat_remaining": 0,
+                    "used_byok": False,
+                },
+                status_code=429,
+            )
+
+        context_payload: dict[str, Any] = {"activities": []}
+        try:
+            acts = conn.get_activities(start=0, limit=10)
+            acts_data = acts.get("data") if isinstance(acts, dict) else None
+            if isinstance(acts_data, list):
+                context_payload["activities"] = acts_data
+        except Exception:
+            pass
+
+        today_str = datetime.now(timezone.utc).date().isoformat()
+        try:
+            hrv_resp = conn.get_hrv(today_str)
+            hrv = hrv_resp.get("data") if isinstance(hrv_resp, dict) else None
+            if isinstance(hrv, (dict, list)) and hrv:
+                context_payload["today_hrv"] = hrv
+        except Exception:
+            pass
+        try:
+            sleep_resp = conn.get_sleep(today_str)
+            sleep = sleep_resp.get("data") if isinstance(sleep_resp, dict) else None
+            if isinstance(sleep, (dict, list)) and sleep:
+                context_payload["today_sleep"] = sleep
+        except Exception:
+            pass
+        if stored and stored.last_rpe_json:
+            try:
+                context_payload["latest_watch_rpe"] = json.loads(stored.last_rpe_json)
+            except Exception:
+                pass
+        context_str = json.dumps(context_payload, indent=2)
+
+        history = body.get("history") or []
+        history_text = ""
+        if isinstance(history, list) and history:
+            lines = [f"{m.get('role', 'user').upper()}: {m.get('text', '')}" for m in history[-6:]]
+            history_text = "\n\n=== CONVERSATION SO FAR ===\n" + "\n".join(lines)
+        full_prompt = build_coach_prompt(
+            prompt + history_text,
+            skill_id=skill_id,
+            athlete_profile=stored.athlete_profile if stored else None,
+            garmin_context=context_str,
+            tone_mode=tone_mode,
+            tone_level=tone_level,
+        )
+        client = client_factory(effective_gemini_key)
+        candidate_models: list[str] = [settings.gemini_model]
+        for fallback in ("gemini-3.5-flash-lite", "gemini-3.5-flash", settings.gemini_model):
+            if fallback and fallback not in candidate_models:
+                candidate_models.append(fallback)
+        # Add one retry on primary model at the end if transient 503 occurs
+        candidate_models.append(settings.gemini_model)
+
+        response = None
+        used_model = settings.gemini_model
+        last_exc: Exception | None = None
+        for model_name in candidate_models:
+            try:
+                used_model = model_name
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=full_prompt,
+                )
+                break
+            except Exception as exc:
+                last_exc = exc
+        if response is None:
+            return JSONResponse({"error": f"Gemini API error: {last_exc}"}, status_code=502)
+
+        if not byok_key:
+            used += 1
+            daily_chat_counts[today_key] = used
+        remaining = max(0, settings.daily_chat_limit - used) if (settings.daily_chat_limit > 0 and not byok_key) else None
+        reply = getattr(response, "text", str(response))
+        return JSONResponse(
+            {
+                "model": used_model,
+                "skill_id": skill_id,
+                "used_byok": bool(byok_key),
+                "daily_chat_limit": settings.daily_chat_limit,
+                "daily_chat_used": used,
+                "daily_chat_remaining": remaining,
+                "reply": reply,
+            }
+        )
+
+    routes = [
+        Route("/", index, methods=["GET"]),
+        Route("/api/health", health, methods=["GET"]),
+        Route("/api/runner-profile", runner_profile_endpoint, methods=["GET"]),
+        Route("/api/cycles", get_cycles, methods=["GET"]),
+        Route("/api/cycles", save_cycle, methods=["POST"]),
+        Route("/api/skills", skills_endpoint, methods=["GET"]),
+        Route("/api/profile", get_profile, methods=["GET"]),
+        Route("/api/profile", save_profile, methods=["POST"]),
+        Route("/api/credentials", get_credentials, methods=["GET"]),
+        Route("/api/credentials", save_credentials, methods=["POST"]),
+        Route("/api/auth/login", auth_login, methods=["POST"]),
+        Route("/api/auth/mfa", auth_mfa, methods=["POST"]),
+        Route("/api/analytics", analytics_endpoint, methods=["GET"]),
+        Route("/api/year-in-sport", year_in_sport_endpoint, methods=["GET"]),
+        Route("/api/rpg-stats", rpg_stats_endpoint, methods=["GET"]),
+        Route("/api/watch/briefing", watch_briefing_endpoint, methods=["GET"]),
+        Route("/api/watch/rpe", watch_rpe_endpoint, methods=["POST"]),
+        Route("/api/watch/checkin", watch_checkin_endpoint, methods=["POST"]),
+        Route("/api/coach", coach_endpoint, methods=["POST"]),
+    ]
+    return Starlette(routes=routes)
