@@ -21,6 +21,7 @@ class UserCredentials(BaseModel):
     garmin_personal_api_key: str | None = None
     garmin_personal_api_key_expires_at: str | None = None
     garmin_email: str | None = None
+    garmin_display_name: str | None = None
     garmin_sso_tokens_json: str | None = None
     gemini_api_key: str | None = None
     athlete_profile: str | None = None

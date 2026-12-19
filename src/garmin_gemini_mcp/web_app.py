@@ -513,6 +513,16 @@ INDEX_HTML = """<!DOCTYPE html>
     }
     .msg { font-size: 0.84rem; margin-top: 0.45rem; color: var(--ok-text); font-weight: 500; }
     .msg.err { color: var(--err-text); }
+    .sync-badge-ok {
+      display: inline-flex; align-items: center; gap: 0.4rem;
+      background: var(--ok-bg); color: var(--ok-text); border: 1px solid #a7f3d0;
+      border-radius: 999px; padding: 0.28rem 0.7rem; font-size: 0.82rem; font-weight: 700;
+      animation: popIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.85); }
+      100% { opacity: 1; transform: scale(1); }
+    }
     .toggle-list { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; margin-top: 0.4rem; }
     .toggle-list label { display: flex; align-items: center; gap: 0.4rem; font-weight: 500; font-size: 0.84rem; cursor: pointer; }
     .toggle-list input { width: auto; }
@@ -722,7 +732,7 @@ INDEX_HTML = """<!DOCTYPE html>
       <h3>1. Garmin Personal API Key (Recommended)</h3>
       <div class="field">
         <label for="api-key">Personal API Key</label>
-        <span class="help">Read-only and revocable anytime—no Garmin password needed. Generate one at <strong>connect.garmin.com/app/settings/personalApiToken</strong>.</span>
+        <span class="help">Read-only and revocable anytime—no Garmin password needed. Generate one at <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener noreferrer" style="color:var(--primary); font-weight:600; text-decoration:underline;">connect.garmin.com/app/settings/personalApiToken</a>.</span>
         <input id="api-key" type="password" placeholder="GCDC_..." />
       </div>
       <div class="field">
@@ -1197,6 +1207,8 @@ INDEX_HTML = """<!DOCTYPE html>
 
     async function saveApiKey() {
       const el = document.getElementById('api-key-status');
+      el.className = 'msg';
+      el.textContent = 'Verifying key with Garmin...';
       const res = await fetch('/api/credentials', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -1206,8 +1218,15 @@ INDEX_HTML = """<!DOCTYPE html>
         })
       });
       const data = await res.json();
-      el.className = data.error ? 'msg err' : 'msg';
-      el.textContent = data.error || 'Saved! Your Garmin Personal API Key is synced.';
+      if (data.error) {
+        el.className = 'msg err';
+        el.textContent = data.error;
+      } else {
+        const name = data.garmin_display_name ? ` (${escapeHtml(data.garmin_display_name)})` : '';
+        el.className = 'msg';
+        el.innerHTML = `<span class="sync-badge-ok">✓ Garmin Key Synced${name}</span>`;
+        document.getElementById('api-key').value = '';
+      }
       refreshHealth();
     }
 
@@ -1261,7 +1280,8 @@ INDEX_HTML = """<!DOCTYPE html>
         el.textContent = 'Enter the MFA code sent by Garmin.';
       } else if (data.status === 'authenticated') {
         el.className = 'msg';
-        el.textContent = 'Garmin Login Synced!';
+        el.innerHTML = `<span class="sync-badge-ok">✓ Garmin Login Synced</span>`;
+        document.getElementById('password').value = '';
       } else {
         el.className = 'msg err';
         el.textContent = data.error || JSON.stringify(data);
@@ -1277,8 +1297,16 @@ INDEX_HTML = """<!DOCTYPE html>
         body: JSON.stringify({ code: document.getElementById('mfa').value })
       });
       const data = await res.json();
-      el.className = data.error ? 'msg err' : 'msg';
-      el.textContent = data.status === 'authenticated' ? 'Garmin Login Synced!' : (data.error || JSON.stringify(data));
+      if (data.error) {
+        el.className = 'msg err';
+        el.textContent = data.error;
+      } else if (data.status === 'authenticated') {
+        el.className = 'msg';
+        el.innerHTML = `<span class="sync-badge-ok">✓ Garmin Login Synced</span>`;
+      } else {
+        el.className = 'msg';
+        el.textContent = JSON.stringify(data);
+      }
       refreshHealth();
     }
 
@@ -1483,7 +1511,15 @@ def create_web_app(
             verified = await auth0_verifier.verify_token(token)
             if verified is not None:
                 return verified.client_id
-        return request.headers.get("x-user-id") or "default"
+        explicit = request.headers.get("x-user-id")
+        if explicit:
+            return explicit
+        cookie_uid = request.cookies.get("orren_uid")
+        if cookie_uid:
+            return cookie_uid
+        if hasattr(request.state, "orren_uid") and request.state.orren_uid:
+            return str(request.state.orren_uid)
+        return "default"
 
     def _connector_for_user(user_id: str) -> GarminConnector:
         stored = store.get(user_id)
@@ -1545,7 +1581,10 @@ def create_web_app(
         used = daily_chat_counts.get(today_key, 0)
         remaining = max(0, settings.daily_chat_limit - used) if (settings.daily_chat_limit > 0 and not has_byok) else None
         raw_email = (stored.garmin_email if stored and stored.garmin_email else conn.settings.garmin_email) or ""
-        user_name = raw_email.split("@")[0] if "@" in raw_email else (raw_email or ("Garmin User" if garmin_ok else None))
+        display_name = raw_email.split("@")[0] if "@" in raw_email else (raw_email or None)
+        if not display_name and stored and stored.garmin_display_name:
+            display_name = stored.garmin_display_name
+        user_name = display_name or ("Garmin User" if garmin_ok else None)
         last_synced = (stored.updated_at if stored and stored.updated_at else datetime.now(timezone.utc).isoformat()) if garmin_ok else None
         return JSONResponse(
             {
@@ -1582,8 +1621,20 @@ def create_web_app(
         body = await request.json()
         existing = store.get(user_id) or UserCredentials(user_id=user_id)
         api_key = body.get("garmin_personal_api_key")
+        verified_display_name: str | None = None
         if api_key is not None and str(api_key).strip():
-            existing.garmin_personal_api_key = str(api_key).strip()
+            clean_key = str(api_key).strip()
+            existing.garmin_personal_api_key = clean_key
+            try:
+                probe = GarminPersonalAPIClient(clean_key)
+                prof = probe.get_user_settings()
+                if isinstance(prof, dict):
+                    dn = prof.get("displayName") or prof.get("userName")
+                    if dn:
+                        verified_display_name = str(dn)
+                        existing.garmin_display_name = verified_display_name
+            except Exception:
+                pass
         if "garmin_personal_api_key_expires_at" in body:
             existing.garmin_personal_api_key_expires_at = body["garmin_personal_api_key_expires_at"] or None
         if "garmin_email" in body and body["garmin_email"]:
@@ -1593,7 +1644,13 @@ def create_web_app(
         elif body.get("gemini_api_key") is not None and str(body["gemini_api_key"]).strip():
             existing.gemini_api_key = str(body["gemini_api_key"]).strip()
         store.save(existing)
-        return JSONResponse({"status": "saved", **existing.public_summary()})
+        return JSONResponse(
+            {
+                "status": "saved",
+                "garmin_display_name": verified_display_name or existing.garmin_display_name,
+                **existing.public_summary(),
+            }
+        )
 
     async def auth_login(request: Request) -> JSONResponse:
         user_id = await _resolve_user_id(request)
@@ -2083,4 +2140,35 @@ def create_web_app(
         Route("/api/watch/checkin", watch_checkin_endpoint, methods=["POST"]),
         Route("/api/coach", coach_endpoint, methods=["POST"]),
     ]
-    return Starlette(routes=routes)
+    from starlette.middleware.base import BaseHTTPMiddleware
+    import secrets
+
+    class VisitorCookieMiddleware(BaseHTTPMiddleware):
+        async def dispatch(self, request: Request, call_next: Any) -> Any:
+            if not settings.alpha_mode:
+                return await call_next(request)
+            if request.headers.get("authorization") or request.headers.get("x-user-id"):
+                return await call_next(request)
+            if request.url.path.startswith("/mcp") or request.url.path.startswith("/.well-known"):
+                return await call_next(request)
+            existing_uid = request.cookies.get("orren_uid")
+            new_uid = None
+            if not existing_uid:
+                new_uid = f"usr-{secrets.token_urlsafe(16)}"
+                request.state.orren_uid = new_uid
+            response = await call_next(request)
+            if new_uid:
+                is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+                response.set_cookie(
+                    "orren_uid",
+                    new_uid,
+                    max_age=365 * 86400,
+                    httponly=True,
+                    samesite="lax",
+                    secure=is_https,
+                )
+            return response
+
+    app = Starlette(routes=routes)
+    app.add_middleware(VisitorCookieMiddleware)
+    return app

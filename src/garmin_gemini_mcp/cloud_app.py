@@ -48,10 +48,11 @@ def create_cloud_app(
     )
     web_app = create_web_app(settings, connector=conn, user_store=store)
 
-    # Combine routes: web UI routes first, then MCP/OAuth routes, preserving MCP auth middleware
+    # Combine routes: web UI routes first, then MCP/OAuth routes, preserving both middlewares
     combined_routes: list[Any] = list(web_app.routes) + list(mcp_app.routes)
+    combined_middleware = list(web_app.user_middleware) + list(mcp_app.user_middleware)
     return Starlette(
         routes=combined_routes,
-        middleware=list(mcp_app.user_middleware),
+        middleware=combined_middleware,
         lifespan=mcp_app.router.lifespan_context,
     )
