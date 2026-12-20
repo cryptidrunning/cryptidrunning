@@ -37,12 +37,25 @@ class Settings(BaseModel):
     auth0_domain: str | None = Field(default=None)
     auth0_audience: str | None = Field(default=None)
     auth0_client_id: str | None = Field(default=None)
+    auth0_client_secret: str | None = Field(default=None)
+    auth0_secret: str | None = Field(default=None)
+    auth0_redirect_uri: str | None = Field(default=None)
 
     # Cloud / Multi-User Storage
     database_url: str = Field(default="sqlite:///data/users.db")
     encryption_key: str | None = Field(default=None)
     daily_chat_limit: int = Field(default=0, ge=0)
     alpha_mode: bool = Field(default=False)
+
+    @property
+    def auth0_web_login_enabled(self) -> bool:
+        """Return True when Auth0 Universal Login env vars are configured for the web app."""
+        return bool(
+            self.auth0_domain
+            and self.auth0_client_id
+            and self.auth0_client_secret
+            and self.auth0_secret
+        )
 
     @property
     def tokenstore_path(self) -> Path:
@@ -126,6 +139,9 @@ class Settings(BaseModel):
             auth0_domain=os.getenv("AUTH0_DOMAIN") or None,
             auth0_audience=os.getenv("AUTH0_AUDIENCE") or None,
             auth0_client_id=os.getenv("AUTH0_CLIENT_ID") or None,
+            auth0_client_secret=os.getenv("AUTH0_CLIENT_SECRET") or None,
+            auth0_secret=os.getenv("AUTH0_SECRET") or None,
+            auth0_redirect_uri=os.getenv("AUTH0_REDIRECT_URI") or None,
             database_url=os.getenv("DATABASE_URL") or "sqlite:///data/users.db",
             encryption_key=os.getenv("ENCRYPTION_KEY") or None,
             daily_chat_limit=daily_chat_limit,

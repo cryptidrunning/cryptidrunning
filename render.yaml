@@ -6,12 +6,20 @@ services:
     healthCheckPath: /api/health
     envVars:
       - key: MCP_AUTH_MODE
-        value: auth0
+        value: local
       - key: MCP_PUBLIC_URL
         sync: false
       - key: AUTH0_DOMAIN
         sync: false
       - key: AUTH0_AUDIENCE
+        sync: false
+      - key: AUTH0_CLIENT_ID
+        sync: false
+      - key: AUTH0_CLIENT_SECRET
+        sync: false
+      - key: AUTH0_SECRET
+        generateValue: true
+      - key: AUTH0_REDIRECT_URI
         sync: false
       - key: DATABASE_URL
         sync: false

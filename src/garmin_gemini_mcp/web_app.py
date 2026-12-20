@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import html
 import json
 from typing import Any, Callable
 
 from google import genai
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from .analytics import analyze_running_history, build_rpg_stats, build_year_in_sport
+from .auth0_web import Auth0WebAuth
 from .config import Settings
 from .connector import GarminConnector
 from .oauth import Auth0TokenVerifier
@@ -555,6 +557,7 @@ INDEX_HTML = """<!DOCTYPE html>
       <span id="garmin-api-check" class="api-check"><span class="status-dot"></span>Garmin</span>
       <span id="gemini-api-check" class="api-check"><span class="status-dot"></span>Gemini</span>
       <span id="status-pill" class="pill clickable" onclick="toggleDrawer(true)"><span class="status-dot"></span>Login</span>
+      <span id="auth0-controls" style="display:none; align-items:center; gap:0.4rem;"></span>
       <button class="secondary" onclick="toggleDrawer(true)">Account &amp; Setup</button>
     </div>
   </header>
@@ -727,6 +730,8 @@ INDEX_HTML = """<!DOCTYPE html>
       <h2>Account &amp; Setup</h2>
       <button class="secondary" onclick="toggleDrawer(false)">Close</button>
     </div>
+
+    <div id="auth0-account-section" class="section" style="display:none;"></div>
 
     <div class="section">
       <h3>1. Garmin Personal API Key (Recommended)</h3>
@@ -961,6 +966,35 @@ INDEX_HTML = """<!DOCTYPE html>
       gemCheck.innerHTML = `<span class="status-dot"></span>Gemini ${geminiOk ? '✓' : '✕'}`;
 
       updateQuotaBadge(d.daily_chat_limit, d.daily_chat_used, d.has_byok_gemini_key);
+
+      const auth0Ctrl = document.getElementById('auth0-controls');
+      const auth0Sec = document.getElementById('auth0-account-section');
+      if (d.auth0_web_login_enabled) {
+        if (d.auth0_authenticated && d.auth0_user) {
+          const u = d.auth0_user;
+          const label = u.name || u.email || u.nickname || 'Account';
+          if (auth0Ctrl) {
+            auth0Ctrl.style.display = 'inline-flex';
+            auth0Ctrl.innerHTML = `<a href="/profile" class="api-check ok" style="text-decoration:none;" title="View Auth0 profile">${escapeHtml(label)}</a><button type="button" class="secondary" style="padding:0.28rem 0.65rem; font-size:0.75rem;" onclick="window.location.href='/logout'">Log Out</button>`;
+          }
+          if (auth0Sec) {
+            auth0Sec.style.display = 'block';
+            auth0Sec.innerHTML = `<h3>Account (Signed In)</h3><div style="font-size:0.86rem; color:var(--text); margin-bottom:0.6rem;"><strong>${escapeHtml(label)}</strong>${u.email ? ' &bull; ' + escapeHtml(u.email) : ''}</div><div style="display:flex; gap:0.5rem;"><a href="/profile" class="secondary" style="text-decoration:none; display:inline-block; padding:0.42rem 0.85rem; border:1px solid var(--border-strong); border-radius:9px; font-size:0.84rem; font-weight:600; color:var(--text);">Profile</a><button type="button" class="secondary" onclick="window.location.href='/logout'">Log Out</button></div>`;
+          }
+        } else {
+          if (auth0Ctrl) {
+            auth0Ctrl.style.display = 'inline-flex';
+            auth0Ctrl.innerHTML = `<button type="button" style="padding:0.32rem 0.78rem; font-size:0.78rem;" onclick="window.location.href='/login'">Sign In</button>`;
+          }
+          if (auth0Sec) {
+            auth0Sec.style.display = 'block';
+            auth0Sec.innerHTML = `<h3>Account Sign In</h3><span class="help" style="display:block; margin-bottom:0.6rem;">Sign in with Auth0 to sync your Garmin key and coaching profile securely across devices.</span><div style="display:flex; gap:0.5rem;"><button type="button" onclick="window.location.href='/login'">Sign In</button><button type="button" class="secondary" onclick="window.location.href='/login?screen_hint=signup'">Create Account</button></div>`;
+          }
+        }
+      } else {
+        if (auth0Ctrl) { auth0Ctrl.style.display = 'none'; auth0Ctrl.innerHTML = ''; }
+        if (auth0Sec) { auth0Sec.style.display = 'none'; auth0Sec.innerHTML = ''; }
+      }
 
       pill.classList.toggle('synced', garminOk);
       if (garminOk) {
@@ -1491,6 +1525,7 @@ def create_web_app(
     *,
     user_store: EncryptedUserStore | None = None,
     genai_client_factory: Callable[[str], Any] | None = None,
+    auth0_web: Auth0WebAuth | None = None,
 ) -> Starlette:
     """Create the Starlette browser UI application ('Cryptid Running's Coach: Orren')."""
     default_conn = connector or GarminConnector(settings)
@@ -1502,7 +1537,23 @@ def create_web_app(
     auth0_verifier: Auth0TokenVerifier | None = None
     if settings.mcp_auth_mode == "auth0" and settings.auth0_domain and settings.auth0_audience:
         auth0_verifier = Auth0TokenVerifier(settings.auth0_domain, settings.auth0_audience)
+    auth0_web_client: Auth0WebAuth | None = auth0_web
+    if auth0_web_client is None and settings.auth0_web_login_enabled:
+        assert settings.auth0_domain and settings.auth0_client_id and settings.auth0_client_secret and settings.auth0_secret
+        auth0_web_client = Auth0WebAuth(
+            domain=settings.auth0_domain,
+            client_id=settings.auth0_client_id,
+            client_secret=settings.auth0_client_secret,
+            secret=settings.auth0_secret,
+            redirect_uri=settings.auth0_redirect_uri,
+            public_url=settings.mcp_public_url,
+        )
     daily_chat_counts: dict[tuple[str, str], int] = {}
+
+    async def _get_auth0_user(request: Request) -> dict[str, Any] | None:
+        if auth0_web_client is None:
+            return None
+        return await auth0_web_client.get_user(request)
 
     async def _resolve_user_id(request: Request) -> str:
         auth_header = request.headers.get("authorization", "")
@@ -1511,6 +1562,9 @@ def create_web_app(
             verified = await auth0_verifier.verify_token(token)
             if verified is not None:
                 return verified.client_id
+        auth0_user = await _get_auth0_user(request)
+        if auth0_user and auth0_user.get("sub"):
+            return str(auth0_user["sub"])
         explicit = request.headers.get("x-user-id")
         if explicit:
             return explicit
@@ -1568,9 +1622,89 @@ def create_web_app(
     async def index(_request: Request) -> HTMLResponse:
         return HTMLResponse(INDEX_HTML)
 
+    async def login_route(request: Request) -> Response:
+        if auth0_web_client is None:
+            return HTMLResponse(
+                "<!DOCTYPE html><html lang='en'><body style='font-family:Inter,sans-serif;max-width:520px;margin:4rem auto;padding:1.5rem;'>"
+                "<h2>Auth0 Login Not Configured</h2>"
+                "<p>Set <code>AUTH0_DOMAIN</code>, <code>AUTH0_CLIENT_ID</code>, <code>AUTH0_CLIENT_SECRET</code>, and <code>AUTH0_SECRET</code> to enable Auth0 Universal Login.</p>"
+                "<p><a href='/'>&larr; Back to Coach Orren</a></p></body></html>",
+                status_code=503,
+            )
+        return await auth0_web_client.start_login(
+            request,
+            screen_hint=request.query_params.get("screen_hint"),
+            return_to=request.query_params.get("return_to"),
+        )
+
+    async def callback_route(request: Request) -> Response:
+        if auth0_web_client is None:
+            return HTMLResponse(
+                "<!DOCTYPE html><html lang='en'><body style='font-family:Inter,sans-serif;max-width:520px;margin:4rem auto;padding:1.5rem;'>"
+                "<h2>Auth0 Login Not Configured</h2><p><a href='/'>&larr; Back to Coach Orren</a></p></body></html>",
+                status_code=503,
+            )
+        try:
+            return await auth0_web_client.complete_login(request)
+        except Exception:
+            return HTMLResponse(
+                "<!DOCTYPE html><html lang='en'><body style='font-family:Inter,sans-serif;max-width:520px;margin:4rem auto;padding:1.5rem;'>"
+                "<h2>Sign-In Error</h2>"
+                "<p>We could not complete your sign-in session. It may have expired or been cancelled.</p>"
+                "<p><a href='/login'>Try signing in again</a> &middot; <a href='/'>Back to Coach Orren</a></p>"
+                "</body></html>",
+                status_code=400,
+            )
+
+    async def logout_route(request: Request) -> Response:
+        if auth0_web_client is None:
+            return RedirectResponse(url="/", status_code=302)
+        return await auth0_web_client.logout(request)
+
+    async def profile_route(request: Request) -> Response:
+        if auth0_web_client is None:
+            return RedirectResponse(url="/", status_code=302)
+        user = await _get_auth0_user(request)
+        if user is None:
+            return RedirectResponse(url="/login?return_to=/profile", status_code=302)
+        if "application/json" in request.headers.get("accept", ""):
+            return JSONResponse({"user": user})
+        name = html.escape(str(user.get("name") or user.get("nickname") or "Runner"))
+        email = html.escape(str(user.get("email") or ""))
+        sub = html.escape(str(user.get("sub") or ""))
+        picture = user.get("picture")
+        img_html = ""
+        if isinstance(picture, str) and picture.startswith(("https://", "http://")):
+            img_html = f"<img src='{html.escape(picture, quote=True)}' alt='{name}' style='width:72px;height:72px;border-radius:50%;object-fit:cover;border:1px solid #e2e8f0;' />"
+        return HTMLResponse(
+            f"<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8' /><meta name='viewport' content='width=device-width,initial-scale=1.0' />"
+            f"<title>Profile &mdash; Coach Orren</title></head>"
+            f"<body style='font-family:Inter,-apple-system,sans-serif;background:#f3f5f9;color:#0f172a;margin:0;padding:2rem 1rem;'>"
+            f"<main style='max-width:460px;margin:2rem auto;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:1.75rem;box-shadow:0 8px 28px rgba(15,23,42,0.06);'>"
+            f"<div style='display:flex;align-items:center;gap:1rem;margin-bottom:1.25rem;'>{img_html}<div>"
+            f"<h1 style='margin:0;font-size:1.25rem;'>{name}</h1>"
+            f"<p style='margin:0.2rem 0 0;color:#64748b;font-size:0.9rem;'>{email}</p></div></div>"
+            f"<p style='font-size:0.78rem;color:#64748b;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:0.5rem 0.7rem;word-break:break-all;'>ID: <code>{sub}</code></p>"
+            f"<div style='display:flex;gap:0.6rem;margin-top:1.25rem;'>"
+            f"<a href='/' style='text-decoration:none;background:#2563eb;color:#fff;padding:0.5rem 1rem;border-radius:9px;font-weight:600;font-size:0.88rem;'>Back to Orren</a>"
+            f"<a href='/logout' style='text-decoration:none;background:#fff;color:#0f172a;border:1px solid #cbd5e1;padding:0.5rem 1rem;border-radius:9px;font-weight:600;font-size:0.88rem;'>Log Out</a>"
+            f"</div></main></body></html>"
+        )
+
+    async def me_endpoint(request: Request) -> JSONResponse:
+        user = await _get_auth0_user(request)
+        return JSONResponse(
+            {
+                "auth0_web_enabled": bool(auth0_web_client is not None),
+                "authenticated": bool(user is not None),
+                "user": user,
+            }
+        )
+
     async def health(request: Request) -> JSONResponse:
         from datetime import datetime, timezone
 
+        auth0_user = await _get_auth0_user(request)
         user_id = await _resolve_user_id(request)
         conn = _connector_for_user(user_id)
         stored = store.get(user_id)
@@ -1602,6 +1736,9 @@ def create_web_app(
                 "daily_chat_remaining": remaining,
                 "alpha_mode": settings.alpha_mode,
                 "auth0_configured": bool(settings.auth0_domain and settings.auth0_audience),
+                "auth0_web_login_enabled": bool(auth0_web_client is not None),
+                "auth0_authenticated": bool(auth0_user is not None),
+                "auth0_user": auth0_user,
                 "personal_api_configured": conn.personal_client is not None,
                 "web_sso_authenticated": conn.web_client.is_authenticated,
                 "gemini_model": settings.gemini_model,
@@ -2121,6 +2258,11 @@ def create_web_app(
 
     routes = [
         Route("/", index, methods=["GET"]),
+        Route("/login", login_route, methods=["GET"]),
+        Route("/callback", callback_route, methods=["GET"]),
+        Route("/logout", logout_route, methods=["GET"]),
+        Route("/profile", profile_route, methods=["GET"]),
+        Route("/api/me", me_endpoint, methods=["GET"]),
         Route("/api/health", health, methods=["GET"]),
         Route("/api/runner-profile", runner_profile_endpoint, methods=["GET"]),
         Route("/api/cycles", get_cycles, methods=["GET"]),
@@ -2149,7 +2291,7 @@ def create_web_app(
                 return await call_next(request)
             if request.headers.get("authorization") or request.headers.get("x-user-id"):
                 return await call_next(request)
-            if request.url.path.startswith("/mcp") or request.url.path.startswith("/.well-known"):
+            if request.url.path.startswith(("/mcp", "/.well-known", "/login", "/callback", "/logout")):
                 return await call_next(request)
             existing_uid = request.cookies.get("orren_uid")
             new_uid = None

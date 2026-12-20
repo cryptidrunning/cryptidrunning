@@ -12,6 +12,7 @@ dependencies = [
     "mcp>=2.0.0",
     "garminconnect>=0.3.2",
     "auth0-api-python>=1.0.0b11",
+    "auth0-server-python>=1.0.0b21",
     "google-genai>=3.5.0",
     "httpx>=0.28.1,<0.29.0",
     "pydantic>=2.7.0",
