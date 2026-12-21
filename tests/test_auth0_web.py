@@ -263,3 +263,146 @@ def test_cloud_app_mounts_auth0_routes_alongside_mcp(tmp_path, monkeypatch):
         assert r_login.status_code == 302
         assert "cryptidrunning-test.us.auth0.com/authorize" in r_login.headers["location"]
         assert client.get("/.well-known/oauth-authorization-server").status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_local_oauth_persistence_across_restart_and_subject_binding(tmp_path):
+    from mcp.server.auth.provider import AuthorizationParams
+    from mcp.shared.auth import OAuthClientInformationFull
+    from pydantic import AnyUrl
+
+    from garmin_gemini_mcp.oauth import LocalOAuthProvider, current_auth_subject
+
+    db_url = f"sqlite:///{tmp_path / 'oauth_persist.db'}"
+    store1 = EncryptedUserStore(database_url=db_url, encryption_key="enc-key-123")
+    provider1 = LocalOAuthProvider(store=store1)
+
+    client_info = OAuthClientInformationFull(
+        client_id="gemini-client-1",
+        redirect_uris=[AnyUrl("https://gemini.google.com/oauth/callback")],
+        client_name="Gemini",
+    )
+    await provider1.register_client(client_info)
+
+    tok_ctx = current_auth_subject.set("auth0|alice-99")
+    try:
+        redir = await provider1.authorize(
+            client_info,
+            AuthorizationParams(
+                state="st-1",
+                scopes=["garmin:read"],
+                code_challenge="chal-1",
+                redirect_uri=AnyUrl("https://gemini.google.com/oauth/callback"),
+                redirect_uri_provided_explicitly=True,
+            ),
+        )
+    finally:
+        current_auth_subject.reset(tok_ctx)
+
+    code_str = redir.split("code=")[1].split("&")[0]
+    auth_code = await provider1.load_authorization_code(client_info, code_str)
+    assert auth_code is not None and auth_code.subject == "auth0|alice-99"
+
+    issued = await provider1.exchange_authorization_code(client_info, auth_code)
+
+    # Simulate Render restart: fresh EncryptedUserStore + fresh LocalOAuthProvider
+    store2 = EncryptedUserStore(database_url=db_url, encryption_key="enc-key-123")
+    provider2 = LocalOAuthProvider(store=store2)
+
+    loaded_client = await provider2.get_client("gemini-client-1")
+    assert loaded_client is not None
+    loaded_access = await provider2.load_access_token(issued.access_token)
+    assert loaded_access is not None
+    assert loaded_access.subject == "auth0|alice-99"
+
+    loaded_refresh = await provider2.load_refresh_token(loaded_client, issued.refresh_token or "")
+    assert loaded_refresh is not None
+    assert loaded_refresh.subject == "auth0|alice-99"
+
+    rotated = await provider2.exchange_refresh_token(loaded_client, loaded_refresh, ["garmin:read"])
+    rotated_access = await provider2.load_access_token(rotated.access_token)
+    assert rotated_access is not None and rotated_access.subject == "auth0|alice-99"
+
+
+@pytest.mark.asyncio
+async def test_mcp_server_per_user_isolation_and_clean_errors(tmp_path, monkeypatch):
+    from mcp.server.auth.middleware.auth_context import auth_context_var
+    from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+    from mcp.server.auth.provider import AccessToken
+
+    from garmin_gemini_mcp.personal_api import GarminPersonalAPIClient
+    from garmin_gemini_mcp.server import create_mcp_server
+    from garmin_gemini_mcp.user_store import UserCredentials
+
+    store = EncryptedUserStore(database_url=f"sqlite:///{tmp_path / 'mcp_multi.db'}", encryption_key="k")
+    store.save(UserCredentials(user_id="auth0|alice", garmin_personal_api_key="GCDC_ALICE_KEY"))
+
+    seen_keys: list[str] = []
+
+    def fake_get_activities(self, start=0, limit=20):
+        seen_keys.append(self._api_key)
+        return [{"activityName": f"Run for {self._api_key}", "distance": 5000.0}]
+
+    monkeypatch.setattr(GarminPersonalAPIClient, "get_activities", fake_get_activities)
+
+    settings = Settings(
+        garmin_personal_api_key="OWNER_ENV_KEY_MUST_NOT_LEAK",
+        mcp_auth_mode="local",
+        mcp_public_url="https://cryptidrunning.onrender.com",
+        alpha_mode=True,
+    )
+    mcp, _ = create_mcp_server(settings, user_store=store)
+
+    # User A (Alice) -> gets Alice's key from Supabase/SQLite
+    t_alice = auth_context_var.set(
+        AuthenticatedUser(AccessToken(token="t1", client_id="gem", scopes=[], subject="auth0|alice"))
+    )
+    try:
+        res_alice = str(await mcp.call_tool("get_activities", {"limit": 5}))
+        assert "GCDC_ALICE_KEY" in res_alice
+        assert "OWNER_ENV_KEY_MUST_NOT_LEAK" not in res_alice
+        # Web/SSO-only endpoint returns structured web_sso_required message instead of crashing
+        res_tr = str(await mcp.call_tool("get_training_readiness", {"calendar_date": "2026-12-20"}))
+        assert "web_sso_required" in res_tr
+    finally:
+        auth_context_var.reset(t_alice)
+
+    # User B (Bob, no Garmin key saved) -> gets clean garmin_not_connected message, NEVER owner's or Alice's key
+    t_bob = auth_context_var.set(
+        AuthenticatedUser(AccessToken(token="t2", client_id="gem", scopes=[], subject="auth0|bob"))
+    )
+    try:
+        res_bob = str(await mcp.call_tool("get_activities", {"limit": 5}))
+        assert "garmin_not_connected" in res_bob
+        assert "OWNER_ENV_KEY_MUST_NOT_LEAK" not in res_bob
+        assert "GCDC_ALICE_KEY" not in res_bob
+    finally:
+        auth_context_var.reset(t_bob)
+
+    assert seen_keys == ["GCDC_ALICE_KEY"]
+
+
+def test_cloud_app_authorize_redirects_unauthenticated_to_auth0_login(tmp_path):
+    settings = Settings(
+        mcp_auth_mode="local",
+        mcp_public_url="https://cryptidrunning.onrender.com",
+        database_url=f"sqlite:///{tmp_path / 'cloud_gate.db'}",
+        encryption_key="enc",
+        alpha_mode=True,
+    )
+    fake_sdk = MagicMock()
+    fake_sdk.get_user = AsyncMock(return_value=None)
+    auth0_web = Auth0WebAuth(
+        domain="example.us.auth0.com",
+        client_id="cid",
+        client_secret="csec",
+        secret=_TEST_SECRET,
+        public_url="https://cryptidrunning.onrender.com",
+        client=fake_sdk,
+    )
+
+    app = create_cloud_app(settings, auth0_web=auth0_web)
+    with TestClient(app, follow_redirects=False) as client:
+        r = client.get("/authorize?client_id=c1&response_type=code")
+        assert r.status_code == 302
+        assert r.headers["location"].startswith("/login?return_to=%2Fauthorize%3F")

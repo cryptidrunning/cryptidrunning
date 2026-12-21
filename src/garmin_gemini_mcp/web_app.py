@@ -1561,7 +1561,7 @@ def create_web_app(
             token = auth_header.split(" ", 1)[1].strip()
             verified = await auth0_verifier.verify_token(token)
             if verified is not None:
-                return verified.client_id
+                return verified.subject or verified.client_id
         auth0_user = await _get_auth0_user(request)
         if auth0_user and auth0_user.get("sub"):
             return str(auth0_user["sub"])

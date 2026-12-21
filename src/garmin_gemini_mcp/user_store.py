@@ -103,6 +103,15 @@ class EncryptedUserStore:
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
             """
+            oauth_ddl = """
+            CREATE TABLE IF NOT EXISTS public.oauth_kv (
+                kind TEXT NOT NULL,
+                item_key TEXT NOT NULL,
+                encrypted_payload TEXT NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (kind, item_key)
+            )
+            """
             with self._connect_postgres() as conn:
                 with conn.cursor() as cur:
                     cur.execute(ddl)
@@ -110,6 +119,8 @@ class EncryptedUserStore:
                         "CREATE INDEX IF NOT EXISTS idx_user_credentials_updated_at "
                         "ON public.user_credentials (updated_at DESC)"
                     )
+                    cur.execute(oauth_ddl)
+                    cur.execute("ALTER TABLE public.oauth_kv ENABLE ROW LEVEL SECURITY")
                 conn.commit()
         else:
             ddl = """
@@ -119,8 +130,18 @@ class EncryptedUserStore:
                 updated_at TEXT NOT NULL
             )
             """
+            oauth_ddl = """
+            CREATE TABLE IF NOT EXISTS oauth_kv (
+                kind TEXT NOT NULL,
+                item_key TEXT NOT NULL,
+                encrypted_payload TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (kind, item_key)
+            )
+            """
             with self._connect_sqlite() as conn:
                 conn.execute(ddl)
+                conn.execute(oauth_ddl)
                 conn.commit()
 
     def _encrypt(self, creds: UserCredentials) -> str:
@@ -198,3 +219,67 @@ class EncryptedUserStore:
                 cur = conn.execute(sql, (user_id,))
                 conn.commit()
                 return cur.rowcount > 0
+
+    def put_oauth_item(self, kind: str, item_key: str, payload: dict[str, Any]) -> None:
+        """Encrypt and persist an OAuth client/code/token record."""
+        now = datetime.now(timezone.utc).isoformat()
+        encrypted = self._fernet.encrypt(json.dumps(payload).encode("utf-8")).decode("utf-8")
+        if self._is_postgres:
+            sql = """
+            INSERT INTO public.oauth_kv (kind, item_key, encrypted_payload, updated_at)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (kind, item_key) DO UPDATE
+            SET encrypted_payload = EXCLUDED.encrypted_payload,
+                updated_at = EXCLUDED.updated_at
+            """
+            with self._connect_postgres() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(sql, (kind, item_key, encrypted, now))
+                conn.commit()
+        else:
+            sql = """
+            INSERT INTO oauth_kv (kind, item_key, encrypted_payload, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(kind, item_key) DO UPDATE
+            SET encrypted_payload = excluded.encrypted_payload,
+                updated_at = excluded.updated_at
+            """
+            with self._connect_sqlite() as conn:
+                conn.execute(sql, (kind, item_key, encrypted, now))
+                conn.commit()
+
+    def get_oauth_item(self, kind: str, item_key: str) -> dict[str, Any] | None:
+        """Load and decrypt an OAuth client/code/token record, or None if missing/corrupt."""
+        if self._is_postgres:
+            sql = "SELECT encrypted_payload FROM public.oauth_kv WHERE kind = %s AND item_key = %s"
+            with self._connect_postgres() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(sql, (kind, item_key))
+                    row = cur.fetchone()
+        else:
+            sql = "SELECT encrypted_payload FROM oauth_kv WHERE kind = ? AND item_key = ?"
+            with self._connect_sqlite() as conn:
+                cur = conn.execute(sql, (kind, item_key))
+                row = cur.fetchone()
+        if not row:
+            return None
+        try:
+            raw = self._fernet.decrypt(row[0].encode("utf-8"))
+            parsed = json.loads(raw.decode("utf-8"))
+            return parsed if isinstance(parsed, dict) else None
+        except Exception:
+            return None
+
+    def delete_oauth_item(self, kind: str, item_key: str) -> None:
+        """Delete a persisted OAuth client/code/token record."""
+        if self._is_postgres:
+            sql = "DELETE FROM public.oauth_kv WHERE kind = %s AND item_key = %s"
+            with self._connect_postgres() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(sql, (kind, item_key))
+                conn.commit()
+        else:
+            sql = "DELETE FROM oauth_kv WHERE kind = ? AND item_key = ?"
+            with self._connect_sqlite() as conn:
+                conn.execute(sql, (kind, item_key))
+                conn.commit()

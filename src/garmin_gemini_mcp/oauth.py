@@ -5,8 +5,11 @@ from __future__ import annotations
 import inspect
 import secrets
 import time
+from contextvars import ContextVar
 from typing import Any
 from urllib.parse import urlencode, urlparse
+
+current_auth_subject: ContextVar[str | None] = ContextVar("current_auth_subject", default=None)
 
 from auth0_api_python import ApiClient, ApiClientOptions
 from mcp.server.auth.provider import (
@@ -90,7 +93,8 @@ class Auth0TokenVerifier(TokenVerifier):
 
         scope_raw = claims.get("scope", "")
         scopes = scope_raw.split() if isinstance(scope_raw, str) else list(scope_raw or [])
-        client_id = str(claims.get("azp") or claims.get("sub") or "auth0-client")
+        subject = str(claims["sub"]) if claims.get("sub") else None
+        client_id = str(claims.get("azp") or subject or "auth0-client")
         exp = claims.get("exp")
         expires_at = int(exp) if exp is not None else None
 
@@ -99,6 +103,8 @@ class Auth0TokenVerifier(TokenVerifier):
             client_id=client_id,
             scopes=scopes,
             expires_at=expires_at,
+            subject=subject,
+            claims=claims,
         )
 
 
@@ -128,21 +134,29 @@ class LocalOAuthProvider(
         *,
         passphrase: str | None = None,
         token_ttl_seconds: int = 3600,
+        store: Any | None = None,
     ) -> None:
         self.passphrase = passphrase
         self.token_ttl_seconds = token_ttl_seconds
+        self._store = store
         self._clients: dict[str, OAuthClientInformationFull] = {}
         self._auth_codes: dict[str, AuthorizationCode] = {}
         self._access_tokens: dict[str, AccessToken] = {}
         self._refresh_tokens: dict[str, RefreshToken] = {}
 
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
+        if self._store is not None:
+            data = self._store.get_oauth_item("client", client_id)
+            if data is not None:
+                return OAuthClientInformationFull.model_validate(data)
         return self._clients.get(client_id)
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         client_id = client_info.client_id or f"garmin-mcp-{secrets.token_urlsafe(12)}"
         client_info.client_id = client_id
         self._clients[client_id] = client_info
+        if self._store is not None:
+            self._store.put_oauth_item("client", client_id, client_info.model_dump(mode="json"))
 
     async def authorize(
         self,
@@ -151,6 +165,7 @@ class LocalOAuthProvider(
     ) -> str:
         code = secrets.token_urlsafe(32)
         expires_at = time.time() + 300
+        subject = current_auth_subject.get()
         auth_code = AuthorizationCode(
             code=code,
             scopes=params.scopes or [],
@@ -160,8 +175,11 @@ class LocalOAuthProvider(
             redirect_uri=params.redirect_uri,
             redirect_uri_provided_explicitly=params.redirect_uri_provided_explicitly,
             resource=params.resource,
+            subject=subject,
         )
         self._auth_codes[code] = auth_code
+        if self._store is not None:
+            self._store.put_oauth_item("auth_code", code, auth_code.model_dump(mode="json"))
 
         query: dict[str, str] = {"code": code}
         if params.state:
@@ -175,10 +193,16 @@ class LocalOAuthProvider(
         authorization_code: str,
     ) -> AuthorizationCode | None:
         code_obj = self._auth_codes.get(authorization_code)
+        if code_obj is None and self._store is not None:
+            data = self._store.get_oauth_item("auth_code", authorization_code)
+            if data is not None:
+                code_obj = AuthorizationCode.model_validate(data)
         if code_obj is None:
             return None
         if code_obj.client_id != client.client_id or code_obj.expires_at < time.time():
             self._auth_codes.pop(authorization_code, None)
+            if self._store is not None:
+                self._store.delete_oauth_item("auth_code", authorization_code)
             return None
         return code_obj
 
@@ -188,23 +212,33 @@ class LocalOAuthProvider(
         authorization_code: AuthorizationCode,
     ) -> OAuthToken:
         self._auth_codes.pop(authorization_code.code, None)
+        if self._store is not None:
+            self._store.delete_oauth_item("auth_code", authorization_code.code)
         access_token_str = secrets.token_urlsafe(32)
         refresh_token_str = secrets.token_urlsafe(32)
         expires_at = int(time.time() + self.token_ttl_seconds)
 
-        self._access_tokens[access_token_str] = AccessToken(
+        access_obj = AccessToken(
             token=access_token_str,
             client_id=client.client_id or "",
             scopes=authorization_code.scopes,
             expires_at=expires_at,
             resource=authorization_code.resource,
+            subject=authorization_code.subject,
         )
-        self._refresh_tokens[refresh_token_str] = RefreshToken(
+        refresh_obj = RefreshToken(
             token=refresh_token_str,
             client_id=client.client_id or "",
             scopes=authorization_code.scopes,
             expires_at=int(time.time() + 30 * 86400),
+            resource=authorization_code.resource,
+            subject=authorization_code.subject,
         )
+        self._access_tokens[access_token_str] = access_obj
+        self._refresh_tokens[refresh_token_str] = refresh_obj
+        if self._store is not None:
+            self._store.put_oauth_item("access_token", access_token_str, access_obj.model_dump(mode="json"))
+            self._store.put_oauth_item("refresh_token", refresh_token_str, refresh_obj.model_dump(mode="json"))
         return OAuthToken(
             access_token=access_token_str,
             token_type="Bearer",
@@ -219,10 +253,16 @@ class LocalOAuthProvider(
         refresh_token: str,
     ) -> RefreshToken | None:
         tok = self._refresh_tokens.get(refresh_token)
+        if tok is None and self._store is not None:
+            data = self._store.get_oauth_item("refresh_token", refresh_token)
+            if data is not None:
+                tok = RefreshToken.model_validate(data)
         if tok is None or tok.client_id != client.client_id:
             return None
         if tok.expires_at is not None and tok.expires_at < time.time():
             self._refresh_tokens.pop(refresh_token, None)
+            if self._store is not None:
+                self._store.delete_oauth_item("refresh_token", refresh_token)
             return None
         return tok
 
@@ -233,23 +273,34 @@ class LocalOAuthProvider(
         scopes: list[str],
     ) -> OAuthToken:
         self._refresh_tokens.pop(refresh_token.token, None)
+        if self._store is not None:
+            self._store.delete_oauth_item("refresh_token", refresh_token.token)
         new_access = secrets.token_urlsafe(32)
         new_refresh = secrets.token_urlsafe(32)
         effective_scopes = scopes or refresh_token.scopes
         expires_at = int(time.time() + self.token_ttl_seconds)
 
-        self._access_tokens[new_access] = AccessToken(
+        access_obj = AccessToken(
             token=new_access,
             client_id=client.client_id or "",
             scopes=effective_scopes,
             expires_at=expires_at,
+            resource=refresh_token.resource,
+            subject=refresh_token.subject,
         )
-        self._refresh_tokens[new_refresh] = RefreshToken(
+        refresh_obj = RefreshToken(
             token=new_refresh,
             client_id=client.client_id or "",
             scopes=effective_scopes,
             expires_at=int(time.time() + 30 * 86400),
+            resource=refresh_token.resource,
+            subject=refresh_token.subject,
         )
+        self._access_tokens[new_access] = access_obj
+        self._refresh_tokens[new_refresh] = refresh_obj
+        if self._store is not None:
+            self._store.put_oauth_item("access_token", new_access, access_obj.model_dump(mode="json"))
+            self._store.put_oauth_item("refresh_token", new_refresh, refresh_obj.model_dump(mode="json"))
         return OAuthToken(
             access_token=new_access,
             token_type="Bearer",
@@ -260,18 +311,28 @@ class LocalOAuthProvider(
 
     async def load_access_token(self, token: str) -> AccessToken | None:
         tok = self._access_tokens.get(token)
+        if tok is None and self._store is not None:
+            data = self._store.get_oauth_item("access_token", token)
+            if data is not None:
+                tok = AccessToken.model_validate(data)
         if tok is None:
             return None
         if tok.expires_at is not None and tok.expires_at < time.time():
             self._access_tokens.pop(token, None)
+            if self._store is not None:
+                self._store.delete_oauth_item("access_token", token)
             return None
         return tok
 
     async def revoke_token(self, token: AccessToken | RefreshToken) -> None:
         if isinstance(token, AccessToken):
             self._access_tokens.pop(token.token, None)
+            if self._store is not None:
+                self._store.delete_oauth_item("access_token", token.token)
         elif isinstance(token, RefreshToken):
             self._refresh_tokens.pop(token.token, None)
+            if self._store is not None:
+                self._store.delete_oauth_item("refresh_token", token.token)
 
 
 def build_local_auth_settings(public_url: str) -> AuthSettings:
