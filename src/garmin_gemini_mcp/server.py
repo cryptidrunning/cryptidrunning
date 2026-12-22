@@ -1,4 +1,4 @@
-"""MCPServer ('garmin-connect') wiring per-user GarminConnector tools with Auth0 / Local OAuth 2.1."""
+"""MCPServer ('garmin-connect') wiring per-user GarminConnector tools with Auth0 / Local OAuth 2.1 and Code Mode."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
 from .analytics import analyze_running_history
+from .codemode import execute_batch, search_operations
 from .config import Settings
 from .connector import GarminConnector
 from .models import WorkoutSpec
@@ -32,12 +33,19 @@ def create_mcp_server(
     *,
     user_store: EncryptedUserStore | None = None,
     auth_mode: str | None = None,
+    code_mode: bool | None = None,
     public_url: str | None = None,
     allowed_hosts: list[str] | None = None,
 ) -> tuple[MCPServer, TransportSecuritySettings]:
-    """Build and configure the `garmin-connect` MCPServer and its TransportSecuritySettings."""
+    """Build and configure the `garmin-connect` MCPServer and its TransportSecuritySettings.
+
+    When `code_mode=True` (or `MCP_CODE_MODE=true`), exposes only 2 compact Code Mode tools
+    (`search_garmin_tools` and `execute_garmin_batch`) to cut schema tokens ~85% and batch
+    up to 15 Garmin calls into a single round-trip.
+    """
     default_conn = connector or GarminConnector(settings)
     effective_mode = (auth_mode or settings.mcp_auth_mode or "none").lower()
+    effective_code_mode = settings.mcp_code_mode if code_mode is None else bool(code_mode)
     effective_public_url = (public_url or settings.mcp_public_url or "http://127.0.0.1:8000").rstrip("/")
     effective_hosts = allowed_hosts if allowed_hosts is not None else settings.allowed_hosts_list
 
@@ -115,170 +123,121 @@ def create_mcp_server(
             )
         return default_conn
 
-    def _run_tool(fn: Callable[[GarminConnector], Any], *, requires_web_sso: bool = False) -> str:
+    def _run_op(fn: Callable[[GarminConnector], Any], *, requires_web_sso: bool = False) -> Any:
         conn = _connector_for_request()
         user_id = _current_user_id()
         if not requires_web_sso and conn.personal_client is None and not conn.web_client.is_authenticated:
             if user_store is not None and not user_id and settings.alpha_mode:
-                return json.dumps(
-                    {
-                        "error": "auth_required",
-                        "message": (
-                            f"Your MCP connection is not linked to an Orren account yet. "
-                            f"Reconnect {effective_public_url}/mcp and sign in with Auth0, then save your "
-                            f"Garmin Personal API Key in Account & Setup at {effective_public_url}."
-                        ),
-                        "setup_url": effective_public_url,
-                    },
-                    indent=2,
-                )
-            return json.dumps(
-                {
-                    "error": "garmin_not_connected",
+                return {
+                    "error": "auth_required",
                     "message": (
-                        f"No Garmin Personal API Key is saved for your account yet. "
-                        f"Open {effective_public_url}, sign in, and paste your Garmin Personal API Key "
-                        f"in Account & Setup."
+                        f"Your MCP connection is not linked to an Orren account yet. "
+                        f"Reconnect {effective_public_url}/mcp and sign in with Auth0, then save your "
+                        f"Garmin Personal API Key in Account & Setup at {effective_public_url}."
                     ),
                     "setup_url": effective_public_url,
-                },
-                indent=2,
-            )
+                }
+            return {
+                "error": "garmin_not_connected",
+                "message": (
+                    f"No Garmin Personal API Key is saved for your account yet. "
+                    f"Open {effective_public_url}, sign in, and paste your Garmin Personal API Key "
+                    f"in Account & Setup."
+                ),
+                "setup_url": effective_public_url,
+            }
         try:
-            return json.dumps(fn(conn), indent=2)
+            return fn(conn)
         except Exception as exc:
             if requires_web_sso and not conn.web_client.is_authenticated:
-                return json.dumps(
-                    {
-                        "error": "web_sso_required",
-                        "message": (
-                            "This Garmin endpoint (Training Readiness/Status, Calendar, or Workouts) requires "
-                            "Garmin Web/SSO sign-in, which is not active for this account. Personal API tools "
-                            "(activities, daily summary, sleep, HRV, body battery, VO2 max) work with just "
-                            "your Garmin Personal API Key."
-                        ),
-                        "detail": str(exc),
-                    },
-                    indent=2,
-                )
-            return json.dumps(
-                {
-                    "error": "garmin_tool_error",
-                    "message": str(exc),
-                },
-                indent=2,
-            )
+                return {
+                    "error": "web_sso_required",
+                    "message": (
+                        "This Garmin endpoint (Training Readiness/Status, Calendar, or Workouts) requires "
+                        "Garmin Web/SSO sign-in, which is not active for this account. Personal API tools "
+                        "(activities, daily summary, sleep, HRV, body battery, VO2 max) work with just "
+                        "your Garmin Personal API Key."
+                    ),
+                    "detail": str(exc),
+                }
+            return {
+                "error": "garmin_tool_error",
+                "message": str(exc),
+            }
 
-    @mcp.tool()
-    def get_activities(start: int = 0, limit: int = 20) -> str:
-        """List recent Garmin Connect activities."""
-        return _run_tool(lambda conn: conn.get_activities(start=start, limit=limit))
+    # ------------------------------------------------------------------
+    # Core Garmin operation implementations (used by both Code Mode & classic tools)
+    # ------------------------------------------------------------------
 
-    @mcp.tool()
-    def get_daily_summary(calendar_date: str) -> str:
-        """Get Garmin daily health summary (steps, calories, distance) for YYYY-MM-DD."""
-        return _run_tool(lambda conn: conn.get_daily_summary(calendar_date))
+    def _op_get_activities(start: int = 0, limit: int = 20) -> Any:
+        return _run_op(lambda conn: conn.get_activities(start=start, limit=limit))
 
-    @mcp.tool()
-    def get_sleep(calendar_date: str) -> str:
-        """Get Garmin daily sleep data for YYYY-MM-DD."""
-        return _run_tool(lambda conn: conn.get_sleep(calendar_date))
+    def _op_get_daily_summary(calendar_date: str) -> Any:
+        return _run_op(lambda conn: conn.get_daily_summary(calendar_date))
 
-    @mcp.tool()
-    def get_hrv(calendar_date: str) -> str:
-        """Get Garmin Heart Rate Variability (HRV) data for YYYY-MM-DD."""
-        return _run_tool(lambda conn: conn.get_hrv(calendar_date))
+    def _op_get_sleep(calendar_date: str) -> Any:
+        return _run_op(lambda conn: conn.get_sleep(calendar_date))
 
-    @mcp.tool()
-    def get_body_battery(start_date: str, end_date: str | None = None) -> str:
-        """Get Garmin Body Battery report for a date or date range (YYYY-MM-DD)."""
-        return _run_tool(lambda conn: conn.get_body_battery(start_date, end_date))
+    def _op_get_hrv(calendar_date: str) -> Any:
+        return _run_op(lambda conn: conn.get_hrv(calendar_date))
 
-    @mcp.tool()
-    def get_heart_rate_zones() -> str:
-        """Get user's configured Garmin heart rate zones."""
-        return _run_tool(lambda conn: conn.get_heart_rate_zones())
+    def _op_get_body_battery(start_date: str, end_date: str | None = None) -> Any:
+        return _run_op(lambda conn: conn.get_body_battery(start_date, end_date))
 
-    @mcp.tool()
-    def get_vo2_max(calendar_date: str) -> str:
-        """Get Garmin VO2 max (maxmet) metrics for YYYY-MM-DD."""
-        return _run_tool(lambda conn: conn.get_vo2_max(calendar_date))
+    def _op_get_heart_rate_zones() -> Any:
+        return _run_op(lambda conn: conn.get_heart_rate_zones())
 
-    @mcp.tool()
-    def get_training_readiness(calendar_date: str) -> str:
-        """Get Garmin Training Readiness score and factors for YYYY-MM-DD."""
-        return _run_tool(lambda conn: conn.get_training_readiness(calendar_date), requires_web_sso=True)
+    def _op_get_vo2_max(calendar_date: str) -> Any:
+        return _run_op(lambda conn: conn.get_vo2_max(calendar_date))
 
-    @mcp.tool()
-    def get_training_status(calendar_date: str) -> str:
-        """Get Garmin Training Status and load balance for YYYY-MM-DD."""
-        return _run_tool(lambda conn: conn.get_training_status(calendar_date), requires_web_sso=True)
+    def _op_get_training_readiness(calendar_date: str) -> Any:
+        return _run_op(lambda conn: conn.get_training_readiness(calendar_date), requires_web_sso=True)
 
-    @mcp.tool()
-    def get_calendar_month(year: int, month: int) -> str:
-        """Get Garmin Connect calendar items for a given year and 1-indexed month (1-12)."""
-        return _run_tool(lambda conn: conn.get_calendar_month(year, month), requires_web_sso=True)
+    def _op_get_training_status(calendar_date: str) -> Any:
+        return _run_op(lambda conn: conn.get_training_status(calendar_date), requires_web_sso=True)
 
-    @mcp.tool()
-    def list_workouts(start: int = 0, limit: int = 20) -> str:
-        """List structured workouts saved in Garmin Connect."""
-        return _run_tool(lambda conn: conn.list_workouts(start=start, limit=limit), requires_web_sso=True)
+    def _op_get_calendar_month(year: int, month: int) -> Any:
+        return _run_op(lambda conn: conn.get_calendar_month(year, month), requires_web_sso=True)
 
-    @mcp.tool()
-    def create_workout(
+    def _op_list_workouts(start: int = 0, limit: int = 20) -> Any:
+        return _run_op(lambda conn: conn.list_workouts(start=start, limit=limit), requires_web_sso=True)
+
+    def _op_create_workout(
         workout: dict[str, Any],
         schedule_date: str | None = None,
         dry_run: bool = False,
-    ) -> str:
-        """Compile a WorkoutSpec dict to Garmin JSON and create (optionally schedule) it.
-
-        Set `dry_run=True` to preview the compiled Garmin DTO without writing.
-        """
+    ) -> Any:
         spec = WorkoutSpec.model_validate(workout)
-        return _run_tool(
+        return _run_op(
             lambda conn: conn.create_workout(spec, schedule_date=schedule_date, dry_run=dry_run),
             requires_web_sso=not dry_run,
         )
 
-    @mcp.tool()
-    def schedule_workout(
+    def _op_schedule_workout(
         workout_id: int,
         calendar_date: str,
         dry_run: bool = False,
-    ) -> str:
-        """Schedule an existing Garmin workout ID on YYYY-MM-DD."""
-        return _run_tool(
+    ) -> Any:
+        return _run_op(
             lambda conn: conn.schedule_workout(workout_id, calendar_date, dry_run=dry_run),
             requires_web_sso=not dry_run,
         )
 
-    @mcp.tool()
-    def delete_workout(workout_id: int, dry_run: bool = False) -> str:
-        """Delete a Garmin structured workout by ID."""
-        return _run_tool(
+    def _op_delete_workout(workout_id: int, dry_run: bool = False) -> Any:
+        return _run_op(
             lambda conn: conn.delete_workout(workout_id, dry_run=dry_run),
             requires_web_sso=not dry_run,
         )
 
-    @mcp.tool()
-    def analyze_recent_runs(limit: int = 50) -> str:
-        """Fetch recent activities and return running analytics (rollups, efficiency, best efforts)."""
-
+    def _op_analyze_recent_runs(limit: int = 50) -> Any:
         def _analyze(conn: GarminConnector) -> dict[str, Any]:
             resp = conn.get_activities(start=0, limit=limit)
             activities = resp.get("data") or []
             return analyze_running_history(activities)
 
-        return _run_tool(_analyze)
+        return _run_op(_analyze)
 
-    @mcp.tool()
-    def get_morning_report_block(calendar_date: str | None = None) -> str:
-        """Return a single compact Garmin block for Gemini's native Morning Report.
-
-        Call this tool whenever generating the user's morning report or daily briefing
-        so Garmin calendar items, recent workout stats, readiness/sleep/HRV, and a short
-        execution summary are embedded directly inside the morning report as one section.
-        """
+    def _op_get_morning_report_block(calendar_date: str | None = None) -> dict[str, Any]:
         from datetime import datetime, timezone
 
         conn = _connector_for_request()
@@ -301,7 +260,6 @@ def create_mcp_server(
             "summary": "",
         }
 
-        # 1. Today's Garmin Calendar items (Web/SSO)
         try:
             cal = conn.get_calendar_month(year, month).get("data") or {}
             items = cal.get("calendarItems") if isinstance(cal, dict) else []
@@ -318,7 +276,6 @@ def create_mcp_server(
         except Exception:
             pass
 
-        # 2. Most recent workout stats
         try:
             acts = conn.get_activities(start=0, limit=3).get("data") or []
             if isinstance(acts, list) and acts:
@@ -336,7 +293,6 @@ def create_mcp_server(
         except Exception:
             pass
 
-        # 3. Readiness (Training Readiness + HRV + Sleep)
         try:
             tr = conn.get_training_readiness(target_date).get("data")
             if tr:
@@ -358,7 +314,6 @@ def create_mcp_server(
         except Exception:
             pass
 
-        # 4. Compact fallback summary
         cal_desc = (
             ", ".join(str(i["title"]) for i in block["calendar_items_today"] if i.get("title"))
             or "No scheduled Garmin workout"
@@ -366,19 +321,170 @@ def create_mcp_server(
         lw = block["last_workout"]
         lw_desc = f"{lw['distance_mi']} mi @ {lw['avg_hr']} bpm" if lw else "No recent activity"
         block["summary"] = f"Today: {cal_desc}. Last run: {lw_desc}."
-        return json.dumps(block, indent=2)
+        return block
+
+    def _op_list_coaching_skills() -> list[dict[str, Any]]:
+        return list_skills()
+
+    def _op_get_coaching_skill(skill_id: str) -> dict[str, Any]:
+        skill = get_skill(skill_id)
+        if skill is None:
+            return {"error": f"Unknown skill_id: {skill_id}", "available": [s["id"] for s in list_skills()]}
+        return skill.model_dump()
+
+    op_handlers: dict[str, Callable[..., Any]] = {
+        "get_activities": _op_get_activities,
+        "get_daily_summary": _op_get_daily_summary,
+        "get_sleep": _op_get_sleep,
+        "get_hrv": _op_get_hrv,
+        "get_body_battery": _op_get_body_battery,
+        "get_heart_rate_zones": _op_get_heart_rate_zones,
+        "get_vo2_max": _op_get_vo2_max,
+        "get_training_readiness": _op_get_training_readiness,
+        "get_training_status": _op_get_training_status,
+        "get_calendar_month": _op_get_calendar_month,
+        "list_workouts": _op_list_workouts,
+        "create_workout": _op_create_workout,
+        "schedule_workout": _op_schedule_workout,
+        "delete_workout": _op_delete_workout,
+        "analyze_recent_runs": _op_analyze_recent_runs,
+        "get_morning_report_block": _op_get_morning_report_block,
+        "list_coaching_skills": _op_list_coaching_skills,
+        "get_coaching_skill": _op_get_coaching_skill,
+    }
+
+    # ------------------------------------------------------------------
+    # Code Mode tools (always available; ONLY tools exposed when MCP_CODE_MODE=true)
+    # ------------------------------------------------------------------
+
+    @mcp.tool()
+    def search_garmin_tools(query: str = "") -> str:
+        """Discover available Garmin Connect & Coach Orren operations and their argument schemas.
+
+        Pass a keyword (e.g. 'sleep', 'hrv', 'activities', 'workout', 'morning', 'skills') or
+        leave empty to list all 18 operations. Then pass chosen ops to `execute_garmin_batch`.
+        """
+        return json.dumps(search_operations(query), indent=2)
+
+    @mcp.tool()
+    def execute_garmin_batch(
+        calls: list[dict[str, Any]],
+        summary_only: bool = True,
+    ) -> str:
+        """Execute 1-15 Garmin Connect / Coach Orren operations in a single batched round-trip.
+
+        Each item in `calls` is `{"id": "optional_label", "op": "<operation_name>", "args": {...},
+        "fields": ["optional", "projected", "keys"], "limit_items": 10}`.
+        Set `summary_only=True` (default) to compact verbose Garmin JSON and save tokens.
+        """
+        return json.dumps(
+            execute_batch(calls, op_handlers, summary_only=summary_only),
+            indent=2,
+        )
+
+    if effective_code_mode:
+        return mcp, transport_security
+
+    # ------------------------------------------------------------------
+    # Classic discrete MCP tools (when MCP_CODE_MODE=false)
+    # ------------------------------------------------------------------
+
+    @mcp.tool()
+    def get_activities(start: int = 0, limit: int = 20) -> str:
+        """List recent Garmin Connect activities."""
+        return json.dumps(_op_get_activities(start=start, limit=limit), indent=2)
+
+    @mcp.tool()
+    def get_daily_summary(calendar_date: str) -> str:
+        """Get Garmin daily health summary (steps, calories, distance) for YYYY-MM-DD."""
+        return json.dumps(_op_get_daily_summary(calendar_date), indent=2)
+
+    @mcp.tool()
+    def get_sleep(calendar_date: str) -> str:
+        """Get Garmin daily sleep data for YYYY-MM-DD."""
+        return json.dumps(_op_get_sleep(calendar_date), indent=2)
+
+    @mcp.tool()
+    def get_hrv(calendar_date: str) -> str:
+        """Get Garmin Heart Rate Variability (HRV) data for YYYY-MM-DD."""
+        return json.dumps(_op_get_hrv(calendar_date), indent=2)
+
+    @mcp.tool()
+    def get_body_battery(start_date: str, end_date: str | None = None) -> str:
+        """Get Garmin Body Battery report for a date or date range (YYYY-MM-DD)."""
+        return json.dumps(_op_get_body_battery(start_date, end_date), indent=2)
+
+    @mcp.tool()
+    def get_heart_rate_zones() -> str:
+        """Get user's configured Garmin heart rate zones."""
+        return json.dumps(_op_get_heart_rate_zones(), indent=2)
+
+    @mcp.tool()
+    def get_vo2_max(calendar_date: str) -> str:
+        """Get Garmin VO2 max (maxmet) metrics for YYYY-MM-DD."""
+        return json.dumps(_op_get_vo2_max(calendar_date), indent=2)
+
+    @mcp.tool()
+    def get_training_readiness(calendar_date: str) -> str:
+        """Get Garmin Training Readiness score and factors for YYYY-MM-DD."""
+        return json.dumps(_op_get_training_readiness(calendar_date), indent=2)
+
+    @mcp.tool()
+    def get_training_status(calendar_date: str) -> str:
+        """Get Garmin Training Status and load balance for YYYY-MM-DD."""
+        return json.dumps(_op_get_training_status(calendar_date), indent=2)
+
+    @mcp.tool()
+    def get_calendar_month(year: int, month: int) -> str:
+        """Get Garmin Connect calendar items for a given year and 1-indexed month (1-12)."""
+        return json.dumps(_op_get_calendar_month(year, month), indent=2)
+
+    @mcp.tool()
+    def list_workouts(start: int = 0, limit: int = 20) -> str:
+        """List structured workouts saved in Garmin Connect."""
+        return json.dumps(_op_list_workouts(start=start, limit=limit), indent=2)
+
+    @mcp.tool()
+    def create_workout(
+        workout: dict[str, Any],
+        schedule_date: str | None = None,
+        dry_run: bool = False,
+    ) -> str:
+        """Compile a WorkoutSpec dict to Garmin JSON and create (optionally schedule) it."""
+        return json.dumps(_op_create_workout(workout, schedule_date=schedule_date, dry_run=dry_run), indent=2)
+
+    @mcp.tool()
+    def schedule_workout(
+        workout_id: int,
+        calendar_date: str,
+        dry_run: bool = False,
+    ) -> str:
+        """Schedule an existing Garmin workout ID on YYYY-MM-DD."""
+        return json.dumps(_op_schedule_workout(workout_id, calendar_date, dry_run=dry_run), indent=2)
+
+    @mcp.tool()
+    def delete_workout(workout_id: int, dry_run: bool = False) -> str:
+        """Delete a Garmin structured workout by ID."""
+        return json.dumps(_op_delete_workout(workout_id, dry_run=dry_run), indent=2)
+
+    @mcp.tool()
+    def analyze_recent_runs(limit: int = 50) -> str:
+        """Fetch recent activities and return running analytics (rollups, efficiency, best efforts)."""
+        return json.dumps(_op_analyze_recent_runs(limit=limit), indent=2)
+
+    @mcp.tool()
+    def get_morning_report_block(calendar_date: str | None = None) -> str:
+        """Return a single compact Garmin block for Gemini's native Morning Report."""
+        return json.dumps(_op_get_morning_report_block(calendar_date=calendar_date), indent=2)
 
     @mcp.tool()
     def list_coaching_skills() -> str:
         """List available running coaching skills (baseline_audit, plan_architect, weekly_checkin, workout_pusher)."""
-        return json.dumps(list_skills(), indent=2)
+        return json.dumps(_op_list_coaching_skills(), indent=2)
 
     @mcp.tool()
     def get_coaching_skill(skill_id: str) -> str:
         """Get the full coaching playbook instructions for a specific skill ID."""
-        skill = get_skill(skill_id)
-        if skill is None:
-            return json.dumps({"error": f"Unknown skill_id: {skill_id}", "available": [s["id"] for s in list_skills()]})
-        return json.dumps(skill.model_dump(), indent=2)
+        return json.dumps(_op_get_coaching_skill(skill_id), indent=2)
 
     return mcp, transport_security

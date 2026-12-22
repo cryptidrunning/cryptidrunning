@@ -29,6 +29,7 @@ class Settings(BaseModel):
 
     # MCP Server & Auth
     mcp_auth_mode: Literal["none", "local", "auth0"] = Field(default="none")
+    mcp_code_mode: bool = Field(default=False)
     mcp_public_url: str | None = Field(default=None)
     mcp_allowed_hosts: str | None = Field(default=None)
     mcp_oauth_passphrase: str | None = Field(default=None)
@@ -123,6 +124,7 @@ class Settings(BaseModel):
             auth_mode_raw = "none"
 
         alpha_mode = (os.getenv("ALPHA_MODE") or "false").strip().lower() in ("1", "true", "yes")
+        mcp_code_mode = (os.getenv("MCP_CODE_MODE") or "false").strip().lower() in ("1", "true", "yes")
 
         return cls(
             garmin_personal_api_key=os.getenv("GARMIN_PERSONAL_API_KEY") or None,
@@ -133,6 +135,7 @@ class Settings(BaseModel):
             gemini_api_key=os.getenv("GEMINI_API_KEY") or None,
             gemini_model=os.getenv("GEMINI_MODEL") or "gemini-4-hydrogen",
             mcp_auth_mode=auth_mode_raw,  # type: ignore[arg-type]
+            mcp_code_mode=mcp_code_mode,
             mcp_public_url=os.getenv("MCP_PUBLIC_URL") or None,
             mcp_allowed_hosts=os.getenv("MCP_ALLOWED_HOSTS") or None,
             mcp_oauth_passphrase=os.getenv("MCP_OAUTH_PASSPHRASE") or None,

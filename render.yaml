@@ -7,6 +7,8 @@ services:
     envVars:
       - key: MCP_AUTH_MODE
         value: local
+      - key: MCP_CODE_MODE
+        value: "true"
       - key: MCP_PUBLIC_URL
         sync: false
       - key: AUTH0_DOMAIN

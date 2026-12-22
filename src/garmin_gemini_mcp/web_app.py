@@ -1735,6 +1735,7 @@ def create_web_app(
                 "daily_chat_used": used,
                 "daily_chat_remaining": remaining,
                 "alpha_mode": settings.alpha_mode,
+                "mcp_code_mode": settings.mcp_code_mode,
                 "auth0_configured": bool(settings.auth0_domain and settings.auth0_audience),
                 "auth0_web_login_enabled": bool(auth0_web_client is not None),
                 "auth0_authenticated": bool(auth0_user is not None),
