@@ -101,10 +101,13 @@ def create_mcp_server(
                 if user_settings.garmin_personal_api_key
                 else None
             )
+            web = GarminWebClient(email=user_settings.garmin_email, persist_to_disk=False)
+            if stored and stored.garmin_sso_tokens_json:
+                web.load_session_tokens(stored.garmin_sso_tokens_json)
             return GarminConnector(
                 user_settings,
                 personal_client=personal,
-                web_client=GarminWebClient(email=user_settings.garmin_email),
+                web_client=web,
             )
 
         # In multi-user alpha_mode with a user_store, never leak owner .env credentials to anonymous/unbound calls

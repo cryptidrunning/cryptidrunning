@@ -11,6 +11,7 @@ Read this file FIRST in every fresh session working on **Cryptid Running's Coach
 - Process: `Orren/PLAYBOOK.md`
 - Reusable Assets: `Orren/toolbox/INDEX.md` and `Global Tools/INDEX.md`
 - Verification Gate: `Orren/PROOF.md`
+- Proactive Trajectory & Proposals: `Orren/SUGGESTIONS.md` (via `Global Tools/skills/10-proactive-advisor.md`)
 - Core Code: `src/garmin_gemini_mcp/` (`web_app.py`, `skills.py`, `cloud_app.py`, `connector.py`, `personal_api.py`, `web_client.py`, `user_store.py`, `oauth.py`, `server.py`, `analytics.py`)
 - DB Migration: `supabase/migrations/001_user_credentials.sql`
 

@@ -18,6 +18,7 @@ Read this index **first** in any new project or chat. Load **only** the 1–2 fi
 | [skills/07-kiss-ui-design.md](./skills/07-kiss-ui-design.md) | Minimalist, high-contrast, mobile-first UI placement rules (KISS) | Skip for backend/CLI-only projects |
 | [skills/08-free-alpha-deploy.md](./skills/08-free-alpha-deploy.md) | Safe multi-user Alpha checklist (isolation, encryption, RLS, secrets, Render/Auth0/Supabase) | Skip for local-only single-user scripts |
 | [skills/09-prompt-audit.md](./skills/09-prompt-audit.md) | `/doctor prompt-audit` checklist for pruning bloat, vague triggers & weak guardrails | Skip during urgent bug fixes |
+| [skills/10-proactive-advisor.md](./skills/10-proactive-advisor.md) | Proactive SME trajectory review: max 3 ranked proposals + founder questions (`SUGGESTIONS.md`) | Skip during urgent bug fixes or scoped execution |
 
 ## Starter Templates (`templates/`)
 | File | What It's For | When NOT to Load |
@@ -26,6 +27,7 @@ Read this index **first** in any new project or chat. Load **only** the 1–2 fi
 | [templates/PLAYBOOK-template.md](./templates/PLAYBOOK-template.md) | Blank `[Project]/PLAYBOOK.md` starter | Skip before finishing Skill 01 interview |
 | [templates/PROOF-template.md](./templates/PROOF-template.md) | Blank `[Project]/PROOF.md` starter | Skip if project already has `PROOF.md` |
 | [templates/TOOLBOX-INDEX-template.md](./templates/TOOLBOX-INDEX-template.md) | Blank `[Project]/toolbox/INDEX.md` starter | Skip if `toolbox/INDEX.md` exists |
+| [templates/SUGGESTIONS-template.md](./templates/SUGGESTIONS-template.md) | Blank `[Project]/SUGGESTIONS.md` starter for ranked proposals & decision log | Skip if project already has `SUGGESTIONS.md` |
 | [templates/AGENTS-template.md](./templates/AGENTS-template.md) | Auto-loaded root `AGENTS.md` (<40 lines) pointing to `BRAIN.md`/`PLAYBOOK.md`/`PROOF.md` | Skip if project already has `AGENTS.md` |
 | [templates/rules/code-style.md](./templates/rules/code-style.md) | Modular KISS code-style rule (`.agents/rules/`) | Skip for non-code docs |
 | [templates/rules/testing.md](./templates/rules/testing.md) | Modular testing & `tmp_path` isolation rule (`.agents/rules/`) | Skip for non-code docs |

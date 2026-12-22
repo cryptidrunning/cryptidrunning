@@ -19,7 +19,7 @@ from .connector import GarminConnector
 from .oauth import Auth0TokenVerifier
 from .personal_api import GarminPersonalAPIClient
 from .skills import build_coach_prompt, list_skills
-from .user_store import EncryptedUserStore, UserCredentials
+from .user_store import EncryptedUserStore, UserCredentials, classify_question_signal
 from .web_client import GarminWebClient
 
 INDEX_HTML = """<!DOCTYPE html>
@@ -141,6 +141,27 @@ INDEX_HTML = """<!DOCTYPE html>
       flex-direction: column;
       gap: 1.15rem;
     }
+
+    /* 60-Second Onboarding Checklist (auto-hides once Garmin is synced) */
+    .onboarding-card {
+      display: none;
+      background: var(--surface);
+      border: 1px solid #bfdbfe;
+      border-radius: 16px;
+      padding: 0.95rem 1.15rem;
+      box-shadow: var(--shadow-sm);
+    }
+    .onboarding-card.visible { display: block; }
+    .onboarding-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.55rem; }
+    .onboarding-head h2 { margin: 0; font-size: 0.94rem; }
+    .onboarding-steps { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.45rem; }
+    .onboarding-step {
+      display: flex; align-items: center; justify-content: space-between; gap: 0.6rem;
+      font-size: 0.85rem; padding: 0.42rem 0.65rem; border-radius: 10px;
+      background: var(--surface-soft); border: 1px solid var(--border);
+    }
+    .onboarding-step.done { background: var(--ok-bg); border-color: #a7f3d0; color: var(--ok-text); }
+    .onboarding-step button { padding: 0.28rem 0.65rem; font-size: 0.77rem; }
 
     /* Buttons */
     button {
@@ -563,6 +584,14 @@ INDEX_HTML = """<!DOCTYPE html>
   </header>
 
   <main>
+    <section id="onboarding-card" class="onboarding-card" aria-label="Quick Start Checklist">
+      <div class="onboarding-head">
+        <h2>Get Started in 60 Seconds</h2>
+        <span style="font-size:0.76rem; color:var(--muted);">Auto-hides once Garmin syncs</span>
+      </div>
+      <ul id="onboarding-steps" class="onboarding-steps"></ul>
+    </section>
+
     <section class="messenger" aria-label="Coach Orren Chat">
       <div class="messenger-bar">
         <div class="messenger-title">
@@ -1006,6 +1035,23 @@ INDEX_HTML = """<!DOCTYPE html>
         loadRunnerProfile();
       } else {
         pill.innerHTML = `<span class="status-dot"></span>Login`;
+      }
+
+      const obCard = document.getElementById('onboarding-card');
+      const obList = document.getElementById('onboarding-steps');
+      if (obCard && obList) {
+        if (garminOk) {
+          obCard.classList.remove('visible');
+        } else {
+          obCard.classList.add('visible');
+          const authDone = !d.auth0_web_login_enabled || !!d.auth0_authenticated;
+          const step1 = d.auth0_web_login_enabled
+            ? `<li class="onboarding-step ${authDone ? 'done' : ''}"><span>${authDone ? '✓' : '1.'} Sign in to sync your profile across devices</span>${authDone ? '' : '<button type="button" onclick="window.location.href=\\'/login\\'">Sign In</button>'}</li>`
+            : '';
+          obList.innerHTML = step1 +
+            `<li class="onboarding-step"><span>${d.auth0_web_login_enabled ? '2.' : '1.'} Paste your Garmin Personal API Key (read-only, no password)</span><button type="button" onclick="toggleDrawer(true)">Open Setup</button></li>` +
+            `<li class="onboarding-step"><span>${d.auth0_web_login_enabled ? '3.' : '2.'} Optional: Connect Garmin Web/SSO to push workouts to your watch</span><button type="button" class="secondary" onclick="toggleDrawer(true)">Connect</button></li>`;
+        }
       }
     }
 
@@ -1549,6 +1595,7 @@ def create_web_app(
             public_url=settings.mcp_public_url,
         )
     daily_chat_counts: dict[tuple[str, str], int] = {}
+    pending_mfa_clients: dict[str, GarminWebClient] = {}
 
     async def _get_auth0_user(request: Request) -> dict[str, Any] | None:
         if auth0_web_client is None:
@@ -1593,13 +1640,21 @@ def create_web_app(
                 if user_settings.garmin_personal_api_key
                 else None
             )
+            web = GarminWebClient(email=user_settings.garmin_email, persist_to_disk=False)
+            if stored and stored.garmin_sso_tokens_json:
+                web.load_session_tokens(stored.garmin_sso_tokens_json)
             return GarminConnector(
                 user_settings,
                 personal_client=personal,
-                web_client=GarminWebClient(email=user_settings.garmin_email),
+                web_client=web,
             )
 
-        if stored is None:
+        if stored is None or (
+            user_id == "default"
+            and connector is not None
+            and not stored.garmin_personal_api_key
+            and not stored.garmin_sso_tokens_json
+        ):
             return default_conn
 
         user_settings = settings.model_copy(
@@ -1616,7 +1671,12 @@ def create_web_app(
             if user_settings.garmin_personal_api_key
             else None
         )
-        web = default_conn.web_client if user_id == "default" else GarminWebClient(email=user_settings.garmin_email)
+        if user_id == "default" and not stored.garmin_sso_tokens_json:
+            web = default_conn.web_client
+        else:
+            web = GarminWebClient(email=user_settings.garmin_email, persist_to_disk=False)
+            if stored.garmin_sso_tokens_json:
+                web.load_session_tokens(stored.garmin_sso_tokens_json)
         return GarminConnector(user_settings, personal_client=personal, web_client=web)
 
     async def index(_request: Request) -> HTMLResponse:
@@ -1798,11 +1858,19 @@ def create_web_app(
         password = str(body.get("password") or "")
         if not email or not password:
             return JSONResponse({"error": "email and password are required"}, status_code=400)
+        web_client = conn.web_client
         try:
-            result = conn.web_client.start_browser_login(email, password)
-            if result.get("status") == "authenticated":
+            result = web_client.start_browser_login(email, password)
+            if result.get("status") == "mfa_required":
+                pending_mfa_clients[user_id] = web_client
+            elif result.get("status") == "authenticated":
+                pending_mfa_clients.pop(user_id, None)
                 existing = store.get(user_id) or UserCredentials(user_id=user_id)
                 existing.garmin_email = email
+                if hasattr(web_client, "dump_session_tokens"):
+                    tokens_json = web_client.dump_session_tokens()
+                    if isinstance(tokens_json, str) and tokens_json:
+                        existing.garmin_sso_tokens_json = tokens_json
                 store.save(existing)
             return JSONResponse(result)
         except Exception as exc:
@@ -1810,13 +1878,27 @@ def create_web_app(
 
     async def auth_mfa(request: Request) -> JSONResponse:
         user_id = await _resolve_user_id(request)
-        conn = _connector_for_user(user_id)
+        web_client = pending_mfa_clients.get(user_id) or _connector_for_user(user_id).web_client
         body = await request.json()
         code = str(body.get("code") or "").strip()
         if not code:
             return JSONResponse({"error": "code is required"}, status_code=400)
         try:
-            result = conn.web_client.complete_mfa(code)
+            result = web_client.complete_mfa(code)
+            if result.get("status") == "authenticated":
+                pending_mfa_clients.pop(user_id, None)
+                existing = store.get(user_id) or UserCredentials(user_id=user_id)
+                pending_email = getattr(web_client, "_pending_mfa_email", None)
+                client_email = getattr(web_client, "email", None)
+                if isinstance(pending_email, str) and pending_email:
+                    existing.garmin_email = pending_email
+                elif isinstance(client_email, str) and client_email:
+                    existing.garmin_email = client_email
+                if hasattr(web_client, "dump_session_tokens"):
+                    tokens_json = web_client.dump_session_tokens()
+                    if isinstance(tokens_json, str) and tokens_json:
+                        existing.garmin_sso_tokens_json = tokens_json
+                store.save(existing)
             return JSONResponse(result)
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
@@ -2243,6 +2325,12 @@ def create_web_app(
         if not byok_key:
             used += 1
             daily_chat_counts[today_key] = used
+        if body.get("allow_signal_logging", True):
+            try:
+                topic, category = classify_question_signal(prompt, skill_id)
+                store.record_feature_signal(topic, category, skill_id=skill_id)
+            except Exception:
+                pass
         remaining = max(0, settings.daily_chat_limit - used) if (settings.daily_chat_limit > 0 and not byok_key) else None
         reply = getattr(response, "text", str(response))
         return JSONResponse(
@@ -2257,6 +2345,13 @@ def create_web_app(
             }
         )
 
+    async def feature_signals_endpoint(request: Request) -> JSONResponse:
+        try:
+            days = int(request.query_params.get("days", "7"))
+        except ValueError:
+            days = 7
+        return JSONResponse(store.summarize_feature_signals(days=days))
+
     routes = [
         Route("/", index, methods=["GET"]),
         Route("/login", login_route, methods=["GET"]),
@@ -2265,6 +2360,7 @@ def create_web_app(
         Route("/profile", profile_route, methods=["GET"]),
         Route("/api/me", me_endpoint, methods=["GET"]),
         Route("/api/health", health, methods=["GET"]),
+        Route("/api/feature-signals", feature_signals_endpoint, methods=["GET"]),
         Route("/api/runner-profile", runner_profile_endpoint, methods=["GET"]),
         Route("/api/cycles", get_cycles, methods=["GET"]),
         Route("/api/cycles", save_cycle, methods=["POST"]),

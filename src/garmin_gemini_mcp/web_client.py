@@ -26,14 +26,17 @@ class GarminWebClient:
         password: str | None = None,
         tokenstore: str | Path = "~/.garminconnect",
         *,
+        persist_to_disk: bool = True,
         garmin_factory: Callable[..., Any] | None = None,
     ) -> None:
         self.email = email
         self.password = password
         self.tokenstore = Path(os.path.expanduser(str(tokenstore))).resolve()
+        self.persist_to_disk = persist_to_disk
         self._garmin_factory = garmin_factory or Garmin
         self._client: Any | None = None
         self._pending_mfa_state: Any | None = None
+        self._pending_mfa_email: str | None = None
 
     @property
     def tokens_file(self) -> Path:
@@ -49,8 +52,34 @@ class GarminWebClient:
             raise GarminWebClientError("garminconnect package is not installed")
         return self._garmin_factory
 
+    def dump_session_tokens(self) -> str | None:
+        """Serialize the active Garmin Web/SSO session to a JSON string for encrypted DB storage."""
+        if self._client is None:
+            return None
+        if hasattr(self._client, "garth") and hasattr(self._client.garth, "dumps"):
+            serialized = self._client.garth.dumps()
+            return str(serialized) if serialized else None
+        return None
+
+    def load_session_tokens(self, tokens_json: str) -> bool:
+        """Restore a Garmin Web/SSO session directly from an in-memory JSON string (no disk I/O)."""
+        if not tokens_json or not tokens_json.strip():
+            return False
+        factory = self._ensure_factory()
+        client = factory()
+        try:
+            if hasattr(client, "garth") and hasattr(client.garth, "loads"):
+                client.garth.loads(tokens_json)
+                self._client = client
+                return True
+            return False
+        except Exception:
+            return False
+
     def _save_tokens(self, client: Any) -> None:
-        """Persist Garmin session tokens to `garmin_tokens.json` inside tokenstore."""
+        """Persist Garmin session tokens to `garmin_tokens.json` when disk caching is enabled."""
+        if not self.persist_to_disk:
+            return
         self.tokenstore.mkdir(parents=True, exist_ok=True)
         if hasattr(client, "garth") and hasattr(client.garth, "dumps"):
             serialized = client.garth.dumps()
@@ -103,12 +132,14 @@ class GarminWebClient:
             if mfa_callback is None:
                 self._client = client
                 self._pending_mfa_state = mfa_state
+                self._pending_mfa_email = user_email
                 return {"status": "mfa_required", "message": "MFA code required to complete login"}
             code = mfa_callback().strip()
             client.resume_login(mfa_state, code)
 
         self._client = client
         self._pending_mfa_state = None
+        self._pending_mfa_email = None
         self._save_tokens(client)
         return {"status": "authenticated", "tokenstore": str(self.tokens_file)}
 

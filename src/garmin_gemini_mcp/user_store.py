@@ -6,7 +6,7 @@ import base64
 import hashlib
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -121,6 +121,22 @@ class EncryptedUserStore:
                     )
                     cur.execute(oauth_ddl)
                     cur.execute("ALTER TABLE public.oauth_kv ENABLE ROW LEVEL SECURITY")
+                    cur.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS public.feature_signals (
+                            id BIGSERIAL PRIMARY KEY,
+                            topic TEXT NOT NULL,
+                            category TEXT NOT NULL,
+                            skill_id TEXT,
+                            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                        )
+                        """
+                    )
+                    cur.execute(
+                        "CREATE INDEX IF NOT EXISTS idx_feature_signals_created_at "
+                        "ON public.feature_signals (created_at DESC)"
+                    )
+                    cur.execute("ALTER TABLE public.feature_signals ENABLE ROW LEVEL SECURITY")
                 conn.commit()
         else:
             ddl = """
@@ -139,9 +155,19 @@ class EncryptedUserStore:
                 PRIMARY KEY (kind, item_key)
             )
             """
+            signals_ddl = """
+            CREATE TABLE IF NOT EXISTS feature_signals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                topic TEXT NOT NULL,
+                category TEXT NOT NULL,
+                skill_id TEXT,
+                created_at TEXT NOT NULL
+            )
+            """
             with self._connect_sqlite() as conn:
                 conn.execute(ddl)
                 conn.execute(oauth_ddl)
+                conn.execute(signals_ddl)
                 conn.commit()
 
     def _encrypt(self, creds: UserCredentials) -> str:
@@ -283,3 +309,109 @@ class EncryptedUserStore:
             with self._connect_sqlite() as conn:
                 conn.execute(sql, (kind, item_key))
                 conn.commit()
+
+    def record_feature_signal(
+        self,
+        topic: str,
+        category: str,
+        skill_id: str | None = None,
+    ) -> None:
+        """Record an anonymized question topic signal (never stores PII or raw prompts)."""
+        now = datetime.now(timezone.utc).isoformat()
+        clean_topic = str(topic)[:64]
+        clean_cat = str(category)[:32]
+        clean_skill = str(skill_id)[:64] if skill_id else None
+        if self._is_postgres:
+            sql = """
+            INSERT INTO public.feature_signals (topic, category, skill_id, created_at)
+            VALUES (%s, %s, %s, %s)
+            """
+            with self._connect_postgres() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(sql, (clean_topic, clean_cat, clean_skill, now))
+                conn.commit()
+        else:
+            sql = """
+            INSERT INTO feature_signals (topic, category, skill_id, created_at)
+            VALUES (?, ?, ?, ?)
+            """
+            with self._connect_sqlite() as conn:
+                conn.execute(sql, (clean_topic, clean_cat, clean_skill, now))
+                conn.commit()
+
+    def summarize_feature_signals(self, days: int = 7) -> dict[str, Any]:
+        """Return anonymized ranked topic counts over the last `days` days."""
+        safe_days = max(1, min(90, int(days)))
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=safe_days)).isoformat()
+        if self._is_postgres:
+            sql = """
+            SELECT topic, category, COUNT(*) AS cnt
+            FROM public.feature_signals
+            WHERE created_at >= %s
+            GROUP BY topic, category
+            ORDER BY cnt DESC, topic ASC
+            """
+            with self._connect_postgres() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(sql, (cutoff,))
+                    rows = cur.fetchall()
+        else:
+            sql = """
+            SELECT topic, category, COUNT(*) AS cnt
+            FROM feature_signals
+            WHERE created_at >= ?
+            GROUP BY topic, category
+            ORDER BY cnt DESC, topic ASC
+            """
+            with self._connect_sqlite() as conn:
+                rows = conn.execute(sql, (cutoff,)).fetchall()
+
+        total = sum(int(r[2]) for r in rows)
+        ranked = [
+            {
+                "topic": str(r[0]),
+                "category": str(r[1]),
+                "count": int(r[2]),
+                "share_pct": round((int(r[2]) / total) * 100.0, 1) if total else 0.0,
+            }
+            for r in rows
+        ]
+        return {
+            "window_days": safe_days,
+            "total_signals": total,
+            "top_topics": ranked,
+        }
+
+
+_SIGNAL_RULES: list[tuple[str, str, tuple[str, ...]]] = [
+    ("workout_push", "workouts", ("push", "schedule", "garmin workout", "create workout", "intervals", "threshold", "tempo", "strides")),
+    ("recovery_hrv_sleep", "recovery", ("hrv", "sleep", "body battery", "readiness", "tired", "fatigue", "recovery", "rest", "sore")),
+    ("race_planning", "planning", ("marathon", "5k", "10k", "half", "boston", "taper", "race", "goal", "cycle", "block", "plan")),
+    ("trail_ultra", "trail", ("trail", "ultra", "vert", "climb", "elevation", "hill", "gravel", "50k", "100k")),
+    ("nutrition_fueling", "nutrition", ("fuel", "carb", "gel", "sodium", "electrolyte", "hydrate", "nutrition", "protein", "caffeine")),
+    ("strength_injury", "durability", ("strength", "lift", "calf", "achilles", "knee", "injury", "pain", "mobility", "shin")),
+    ("pace_zones_vdot", "paces", ("vdot", "pace", "zone", "lthr", "vo2", "heart rate", "bpm", "efficiency")),
+    ("calendar_reschedule", "calendar", ("reschedule", "move", "swap", "busy", "travel", "calendar", "missed")),
+]
+
+
+def classify_question_signal(prompt: str, skill_id: str | None = None) -> tuple[str, str]:
+    """Deterministically classify a user question into an anonymized (topic, category) pair."""
+    if skill_id:
+        skill_map = {
+            "workout_pusher": ("workout_push", "workouts"),
+            "plan_architect": ("race_planning", "planning"),
+            "trail_ultra": ("trail_ultra", "trail"),
+            "adaptive_reschedule": ("calendar_reschedule", "calendar"),
+            "baseline_audit": ("pace_zones_vdot", "paces"),
+            "weekly_checkin": ("recovery_hrv_sleep", "recovery"),
+            "intake_form": ("race_planning", "planning"),
+            "morning_report": ("recovery_hrv_sleep", "recovery"),
+        }
+        if skill_id in skill_map:
+            return skill_map[skill_id]
+    low = (prompt or "").lower()
+    for topic, category, keywords in _SIGNAL_RULES:
+        if any(kw in low for kw in keywords):
+            return topic, category
+    return ("general_coaching", "general")
