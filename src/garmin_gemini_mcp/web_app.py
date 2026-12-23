@@ -22,6 +22,21 @@ from .connector import GarminConnector
 from .models import WorkoutSpec
 from .oauth import Auth0TokenVerifier
 from .personal_api import GarminPersonalAPIClient
+from .planner_ui import PLANNER_HTML
+from .planning_dashboard import (
+    apply_plan_patch,
+    build_default_planner_state,
+    compute_karvonen_zones,
+    compute_rhr_red_flag,
+    derive_schedule_weeks,
+    merge_activities_into_daily_log,
+)
+from .sample_data import (
+    get_sample_activities,
+    get_sample_hrv,
+    get_sample_sleep,
+    get_sample_training_readiness,
+)
 from .skills import build_coach_prompt, list_skills
 from .user_store import EncryptedUserStore, UserCredentials, classify_question_signal
 from .web_client import GarminWebClient
@@ -1122,6 +1137,9 @@ INDEX_HTML = """<!DOCTYPE html>
       <details class="lib-card" id="cycles-card" name="orren-tools">
         <summary>Plan &amp; Races (A/B/C)</summary>
         <div class="lib-body">
+          <div style="display:flex;justify-content:flex-end;margin-bottom:0.55rem;">
+            <a href="/planner" style="display:inline-flex;align-items:center;gap:0.35rem;text-decoration:none;font-size:0.8rem;font-weight:700;color:var(--primary);background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:0.32rem 0.7rem;">Open Planning Dashboard &#8599;</a>
+          </div>
           <div id="cycle-empty-setup" class="race-setup-card" style="display:none;">
             <h4>Set Up Your Race Schedule</h4>
             <p>Add your upcoming A (goal), B (tune-up), or C (fun) races. Start typing a race name to auto-fill distance, website, and date.</p>
@@ -1848,6 +1866,9 @@ INDEX_HTML = """<!DOCTYPE html>
           : new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
         pill.innerHTML = `<span class="status-dot"></span>${escapeHtml(userLabel)} &bull; ${syncTime}`;
         loadRunnerProfile();
+      } else if (d.sample_mode) {
+        pill.innerHTML = '<span class="status-dot"></span>Sample Data';
+        loadRunnerProfile();
       } else {
         pill.innerHTML = `<span class="status-dot"></span>${d.auth0_web_login_enabled ? 'Connect Garmin' : 'Login'}`;
       }
@@ -1855,6 +1876,10 @@ INDEX_HTML = """<!DOCTYPE html>
       if (obCard && obList) {
         if (garminOk) {
           obCard.classList.remove('visible');
+        } else if (d.sample_mode) {
+          obCard.classList.add('visible');
+          obList.innerHTML =
+            `<li class="onboarding-step"><span>Exploring 14-day synthetic runner data (runs, sleep, HRV). Connect Garmin anytime for your real stats.</span><div style="display:flex;gap:0.4rem;flex-shrink:0;"><button type="button" onclick="toggleDrawer(true)">Connect Garmin</button><button type="button" class="secondary" onclick="setSampleMode(false)">Exit Sample</button></div></li>`;
         } else {
           obCard.classList.add('visible');
           const authDone = !d.auth0_web_login_enabled || !!d.auth0_authenticated;
@@ -1863,7 +1888,7 @@ INDEX_HTML = """<!DOCTYPE html>
             ? `<li class="onboarding-step ${authDone ? 'done' : ''}"><span>${authDone ? '✓ Signed in as ' + escapeHtml(signedInLabel) : '1. Sign in to sync your profile across devices'}</span>${authDone ? '' : `<button type="button" onclick="window.location.href='${googleHref}'">Sign In</button>`}</li>`
             : '';
           obList.innerHTML = step1 +
-            `<li class="onboarding-step"><span>${d.auth0_web_login_enabled ? '2.' : '1.'} Connect Garmin (paste your read-only Personal API Key)</span><button type="button" onclick="toggleDrawer(true)">Connect Garmin</button></li>` +
+            `<li class="onboarding-step"><span>${d.auth0_web_login_enabled ? '2.' : '1.'} Connect Garmin (paste your read-only Personal API Key)</span><div style="display:flex;gap:0.4rem;flex-shrink:0;"><button type="button" onclick="toggleDrawer(true)">Connect Garmin</button><button type="button" class="secondary" onclick="setSampleMode(true)">Try Sample Data</button></div></li>` +
             `<li class="onboarding-step"><span>${d.auth0_web_login_enabled ? '3.' : '2.'} Optional: Connect Garmin Web/SSO to push workouts to your watch</span><button type="button" class="secondary" onclick="toggleDrawer(true)">Connect</button></li>`;
         }
       }
@@ -1883,6 +1908,26 @@ INDEX_HTML = """<!DOCTYPE html>
     }
 
     let latestDebriefData = null;
+
+    async function setSampleMode(enabled) {
+      try {
+        const res = await fetchWithTimeout('/api/sample-mode', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: !!enabled }),
+        }, 10000);
+        if (!res.ok) return;
+        if (!enabled) {
+          cachedProfile = null;
+          latestDebriefData = null;
+          const prof = document.getElementById('runner-profile');
+          if (prof) prof.classList.remove('visible');
+          const deb = document.getElementById('debrief-card');
+          if (deb) deb.classList.remove('visible');
+        }
+        await refreshHealth();
+      } catch (_err) {}
+    }
 
     async function loadLatestDebrief() {
       const card = document.getElementById('debrief-card');
@@ -3081,6 +3126,108 @@ def create_web_app(
     def _save_persisted_jwt(key_hash: str, token: str, expires_at: float) -> None:
         store.put_oauth_item("garmin_jwt", key_hash, {"token": token, "expires_at": float(expires_at)})
 
+    def _is_sample_mode(user_id: str) -> bool:
+        item = store.get_oauth_item("sample_mode", user_id)
+        return bool(item and item.get("enabled"))
+
+    def _set_sample_mode(user_id: str, enabled: bool) -> None:
+        store.put_oauth_item("sample_mode", user_id, {"enabled": bool(enabled)})
+
+    def _extract_plan_patch(raw_text: str) -> tuple[str, dict[str, Any] | None]:
+        match = re.search(r"```plan_patch\s*\n(.*?)\n```", raw_text, flags=re.DOTALL | re.IGNORECASE)
+        if not match:
+            return raw_text, None
+        try:
+            parsed = json.loads(match.group(1).strip())
+        except Exception:
+            return raw_text, None
+        if not isinstance(parsed, dict):
+            return raw_text, None
+        cleaned = (raw_text[: match.start()] + raw_text[match.end() :]).strip()
+        return cleaned, parsed
+
+    def _load_or_seed_planner_state(user_id: str) -> dict[str, Any]:
+        saved = store.get_oauth_item("planning_dashboard", user_id)
+        if isinstance(saved, dict) and saved.get("daily_log"):
+            return saved
+        stored = store.get(user_id)
+        race_name = "Goal Race"
+        race_date: str | None = None
+        distance = "Marathon"
+        if stored and getattr(stored, "training_cycles_json", None):
+            try:
+                cycles = json.loads(stored.training_cycles_json)
+                if isinstance(cycles, list) and cycles:
+                    a_race = next((c for c in cycles if str(c.get("priority", "")).upper() == "A"), cycles[0])
+                    race_name = str(a_race.get("name") or race_name)
+                    race_date = a_race.get("date") or None
+                    distance = str(a_race.get("distance") or distance)
+            except Exception:
+                pass
+        state = build_default_planner_state(race_name=race_name, race_date=race_date, distance=distance)
+        store.put_oauth_item("planning_dashboard", user_id, state)
+        return state
+
+    def _planner_response_payload(user_id: str, state: dict[str, Any]) -> dict[str, Any]:
+        conn = _connector_for_user(user_id)
+        garmin_ok = conn.personal_client is not None or conn.web_client.is_authenticated
+        use_sample = _is_sample_mode(user_id) and not garmin_ok
+        activities: list[dict[str, Any]] = []
+        if use_sample:
+            activities = get_sample_activities()
+        elif garmin_ok:
+            try:
+                resp = conn.get_activities(start=0, limit=30)
+                if isinstance(resp, dict) and isinstance(resp.get("data"), list):
+                    activities = resp["data"]
+            except Exception:
+                pass
+        display_state = merge_activities_into_daily_log(state, activities)
+        meta = display_state.get("meta") or {}
+        return {
+            "state": display_state,
+            "schedule_weeks": derive_schedule_weeks(display_state),
+            "hr_zones": compute_karvonen_zones(int(meta.get("rhr") or 48), int(meta.get("max_hr") or 182)),
+            "red_flag": compute_rhr_red_flag(display_state),
+            "sample_mode": use_sample,
+        }
+
+    async def planner_page(_request: Request) -> HTMLResponse:
+        return HTMLResponse(PLANNER_HTML)
+
+    async def get_planner_endpoint(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        state = _load_or_seed_planner_state(user_id)
+        return JSONResponse(_planner_response_payload(user_id, state))
+
+    async def save_planner_endpoint(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        body = await request.json()
+        state = _load_or_seed_planner_state(user_id)
+        updated, applied = apply_plan_patch(state, body if isinstance(body, dict) else {})
+        store.put_oauth_item("planning_dashboard", user_id, updated)
+        payload = _planner_response_payload(user_id, updated)
+        payload["applied"] = applied
+        return JSONResponse(payload)
+
+    async def reset_planner_endpoint(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        stored = store.get(user_id)
+        race_name, race_date, distance = "Goal Race", None, "Marathon"
+        if stored and getattr(stored, "training_cycles_json", None):
+            try:
+                cycles = json.loads(stored.training_cycles_json)
+                if isinstance(cycles, list) and cycles:
+                    a_race = next((c for c in cycles if str(c.get("priority", "")).upper() == "A"), cycles[0])
+                    race_name = str(a_race.get("name") or race_name)
+                    race_date = a_race.get("date") or None
+                    distance = str(a_race.get("distance") or distance)
+            except Exception:
+                pass
+        fresh = build_default_planner_state(race_name=race_name, race_date=race_date, distance=distance)
+        store.put_oauth_item("planning_dashboard", user_id, fresh)
+        return JSONResponse(_planner_response_payload(user_id, fresh))
+
     def _garmin_error_response(exc: Exception) -> JSONResponse:
         status_code = getattr(exc, "status_code", None)
         if status_code == 429 or "HTTP 429" in str(exc) or "429 Too Many Requests" in str(exc):
@@ -3299,10 +3446,18 @@ def create_web_app(
                 "auth0_google_connection": settings.auth0_google_connection or None,
                 "personal_api_configured": conn.personal_client is not None,
                 "web_sso_authenticated": conn.web_client.is_authenticated,
+                "sample_mode": _is_sample_mode(user_id) and not garmin_ok,
                 "gemini_model": settings.gemini_model,
                 "api_key_warning": conn.settings.api_key_expiration_warning(),
             }
         )
+
+    async def sample_mode_endpoint(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        body = await request.json()
+        enabled = bool(body.get("enabled"))
+        _set_sample_mode(user_id, enabled)
+        return JSONResponse({"sample_mode": enabled})
 
     async def get_credentials(request: Request) -> JSONResponse:
         user_id = await _resolve_user_id(request)
@@ -3338,6 +3493,8 @@ def create_web_app(
             existing.gemini_api_key = None
         elif body.get("gemini_api_key") is not None and str(body["gemini_api_key"]).strip():
             existing.gemini_api_key = str(body["gemini_api_key"]).strip()
+        if (api_key is not None and str(api_key).strip()) or existing.garmin_personal_api_key:
+            _set_sample_mode(user_id, False)
         store.save(existing)
         return JSONResponse(
             {
@@ -3368,6 +3525,7 @@ def create_web_app(
                     tokens_json = web_client.dump_session_tokens()
                     if isinstance(tokens_json, str) and tokens_json:
                         existing.garmin_sso_tokens_json = tokens_json
+                _set_sample_mode(user_id, False)
                 store.save(existing)
             return JSONResponse(result)
         except Exception as exc:
@@ -3395,6 +3553,7 @@ def create_web_app(
                     tokens_json = web_client.dump_session_tokens()
                     if isinstance(tokens_json, str) and tokens_json:
                         existing.garmin_sso_tokens_json = tokens_json
+                _set_sample_mode(user_id, False)
                 store.save(existing)
             return JSONResponse(result)
         except Exception as exc:
@@ -3439,9 +3598,14 @@ def create_web_app(
         user_id = await _resolve_user_id(request)
         conn = _connector_for_user(user_id)
         limit = int(request.query_params.get("limit", "100"))
+        garmin_ok = conn.personal_client is not None or conn.web_client.is_authenticated
+        use_sample = _is_sample_mode(user_id) and not garmin_ok
         try:
-            resp = conn.get_activities(start=0, limit=limit)
-            activities = resp.get("data") or []
+            if use_sample:
+                activities = get_sample_activities()
+            else:
+                resp = conn.get_activities(start=0, limit=limit)
+                activities = resp.get("data") or []
             summary = analyze_running_history(activities)
             total_elev = round(sum(v["elevation_gain_m"] for v in summary["yearly_rollups"].values()), 1)
             longest_km = (summary["longest_run"] or {}).get("distance_km", 0.0)
@@ -3462,6 +3626,7 @@ def create_web_app(
                     "peak_vo2_max": summary["vo2_max"]["peak"],
                     "avg_efficiency": summary["aerobic_efficiency"]["average_ef"],
                     "best_efforts": summary["best_efforts"],
+                    "sample_mode": use_sample,
                 }
             )
         except Exception as exc:
@@ -3730,6 +3895,17 @@ def create_web_app(
         conn = _connector_for_user(user_id)
         stored = store.get(user_id)
         today_str = datetime.now(timezone.utc).date().isoformat()
+        garmin_ok = conn.personal_client is not None or conn.web_client.is_authenticated
+        if _is_sample_mode(user_id) and not garmin_ok:
+            debrief = build_post_run_debrief(
+                get_sample_activities(),
+                sleep=get_sample_sleep(today_str),
+                hrv=get_sample_hrv(today_str),
+                training_readiness=get_sample_training_readiness(today_str),
+                last_rpe=None,
+            )
+            debrief["sample_mode"] = True
+            return JSONResponse(debrief)
         activities: list[dict[str, Any]] = []
         try:
             acts_resp = conn.get_activities(start=0, limit=10)
@@ -3995,29 +4171,36 @@ def create_web_app(
             )
 
         context_payload: dict[str, Any] = {"activities": []}
-        try:
-            acts = conn.get_activities(start=0, limit=10)
-            acts_data = acts.get("data") if isinstance(acts, dict) else None
-            if isinstance(acts_data, list):
-                context_payload["activities"] = acts_data
-        except Exception as exc:
-            context_payload["garmin_fetch_error"] = str(exc)
-
         today_str = datetime.now(timezone.utc).date().isoformat()
-        try:
-            hrv_resp = conn.get_hrv(today_str)
-            hrv = hrv_resp.get("data") if isinstance(hrv_resp, dict) else None
-            if isinstance(hrv, (dict, list)) and hrv:
-                context_payload["today_hrv"] = hrv
-        except Exception:
-            pass
-        try:
-            sleep_resp = conn.get_sleep(today_str)
-            sleep = sleep_resp.get("data") if isinstance(sleep_resp, dict) else None
-            if isinstance(sleep, (dict, list)) and sleep:
-                context_payload["today_sleep"] = sleep
-        except Exception:
-            pass
+        garmin_ok = conn.personal_client is not None or conn.web_client.is_authenticated
+        if _is_sample_mode(user_id) and not garmin_ok:
+            context_payload["sample_mode"] = True
+            context_payload["activities"] = get_sample_activities()
+            context_payload["today_hrv"] = get_sample_hrv(today_str)
+            context_payload["today_sleep"] = get_sample_sleep(today_str)
+        else:
+            try:
+                acts = conn.get_activities(start=0, limit=10)
+                acts_data = acts.get("data") if isinstance(acts, dict) else None
+                if isinstance(acts_data, list):
+                    context_payload["activities"] = acts_data
+            except Exception as exc:
+                context_payload["garmin_fetch_error"] = str(exc)
+
+            try:
+                hrv_resp = conn.get_hrv(today_str)
+                hrv = hrv_resp.get("data") if isinstance(hrv_resp, dict) else None
+                if isinstance(hrv, (dict, list)) and hrv:
+                    context_payload["today_hrv"] = hrv
+            except Exception:
+                pass
+            try:
+                sleep_resp = conn.get_sleep(today_str)
+                sleep = sleep_resp.get("data") if isinstance(sleep_resp, dict) else None
+                if isinstance(sleep, (dict, list)) and sleep:
+                    context_payload["today_sleep"] = sleep
+            except Exception:
+                pass
         if stored and stored.last_rpe_json:
             try:
                 context_payload["latest_watch_rpe"] = json.loads(stored.last_rpe_json)
@@ -4030,8 +4213,23 @@ def create_web_app(
         if isinstance(history, list) and history:
             lines = [f"{m.get('role', 'user').upper()}: {m.get('text', '')}" for m in history[-6:]]
             history_text = "\n\n=== CONVERSATION SO FAR ===\n" + "\n".join(lines)
+        context_ref = body.get("context_ref")
+        ref_text = ""
+        if isinstance(context_ref, dict) and context_ref.get("text"):
+            ref_text = (
+                f"\n\n=== SELECTED PLAN ITEM ===\n"
+                f"[{context_ref.get('section', 'Planner')} · {context_ref.get('label', '')}] "
+                f"{context_ref.get('text', '')}"
+            )
+        planner_hint = ""
+        if body.get("planner_mode"):
+            planner_hint = (
+                "\n\nIf the user asks to MODIFY the plan, include a fenced ```plan_patch JSON block "
+                "using only keys: meta, daily_updates ([{date, planned, notes, coach_comments}]), "
+                "or checklist_updates ([{id, done}]). Otherwise answer concisely without a patch."
+            )
         full_prompt = build_coach_prompt(
-            prompt + history_text,
+            prompt + ref_text + history_text + planner_hint,
             skill_id=skill_id,
             athlete_profile=stored.athlete_profile if stored else None,
             garmin_context=context_str,
@@ -4074,6 +4272,7 @@ def create_web_app(
         remaining = max(0, settings.daily_chat_limit - used) if (settings.daily_chat_limit > 0 and not byok_key) else None
         raw_reply = getattr(response, "text", str(response))
         reply, extracted_workouts = _extract_workout_specs(raw_reply)
+        reply, plan_patch = _extract_plan_patch(reply)
         return JSONResponse(
             {
                 "model": used_model,
@@ -4084,6 +4283,7 @@ def create_web_app(
                 "daily_chat_remaining": remaining,
                 "reply": reply,
                 "workouts": extracted_workouts,
+                "plan_patch": plan_patch,
             }
         )
 
@@ -4178,8 +4378,13 @@ def create_web_app(
         Route("/callback", callback_route, methods=["GET"]),
         Route("/logout", logout_route, methods=["GET"]),
         Route("/profile", profile_route, methods=["GET"]),
+        Route("/planner", planner_page, methods=["GET"]),
+        Route("/api/planner", get_planner_endpoint, methods=["GET"]),
+        Route("/api/planner", save_planner_endpoint, methods=["POST"]),
+        Route("/api/planner/reset", reset_planner_endpoint, methods=["POST"]),
         Route("/api/me", me_endpoint, methods=["GET"]),
         Route("/api/health", health, methods=["GET"]),
+        Route("/api/sample-mode", sample_mode_endpoint, methods=["POST"]),
         Route("/api/feature-signals", feature_signals_endpoint, methods=["GET"]),
         Route("/api/admin/signals", admin_signals_endpoint, methods=["GET"]),
         Route("/api/debrief/latest", debrief_latest_endpoint, methods=["GET"]),
