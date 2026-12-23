@@ -1,22 +1,39 @@
-"""Tests for the 6-window Planning Dashboard (/planner) with tmp_path isolation."""
+"""Tests for Orren Training HQ ('/planner') with tmp_path isolation."""
 
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from types import SimpleNamespace
 
 from cryptography.fernet import Fernet
 from starlette.testclient import TestClient
 
 from garmin_gemini_mcp.config import Settings
+from garmin_gemini_mcp.models import WorkoutSpec
 from garmin_gemini_mcp.planning_dashboard import (
+    build_command_strip_summary,
     build_default_planner_state,
+    classify_workout_day,
     compute_karvonen_zones,
     compute_rhr_red_flag,
+    derive_pace_hints,
     derive_schedule_weeks,
 )
 from garmin_gemini_mcp.user_store import EncryptedUserStore
 from garmin_gemini_mcp.web_app import create_web_app
+
+SHORTHAND_PATTERNS = [
+    r"\bBSS\b",
+    r"\bRDL\b",
+    r"\bRDLs\b",
+    r"\bNO ST\b",
+    r"\bWk \d",
+    r"\brec\b",
+    r"\bM \d+-\d+ mi\b",
+    r"\bHM \d+-\d+ mi\b",
+    r"\bw/",
+]
 
 
 def _make_app(tmp_path: Path, captured: list[str] | None = None, reply_text: str = "Updated plan note."):
@@ -42,30 +59,97 @@ def _make_app(tmp_path: Path, captured: list[str] | None = None, reply_text: str
     return create_web_app(settings, user_store=store, genai_client_factory=fake_factory)
 
 
-def test_karvonen_and_red_flag_helpers():
+def _collect_strings(obj) -> list[str]:
+    out: list[str] = []
+    if isinstance(obj, str):
+        out.append(obj)
+    elif isinstance(obj, list):
+        for item in obj:
+            out.extend(_collect_strings(item))
+    elif isinstance(obj, dict):
+        for val in obj.values():
+            out.extend(_collect_strings(val))
+    return out
+
+
+def test_zero_author_shorthand_in_default_state():
+    state = build_default_planner_state(race_name="Goal Race", race_date="2027-04-19", distance="Marathon")
+    corpus = "\n".join(
+        _collect_strings(state["daily_log"])
+        + _collect_strings(state["strength"])
+        + _collect_strings(state["fueling"])
+        + _collect_strings(state["checklist"])
+    )
+    for pat in SHORTHAND_PATTERNS:
+        match = re.search(pat, corpus)
+        assert match is None, f"Found forbidden shorthand {pat!r} in default planner state: {match.group(0)!r}"
+
+
+def test_karvonen_red_flag_and_command_strip():
     zones = compute_karvonen_zones(38, 167)
     assert len(zones) == 5
     assert zones[0]["low_bpm"] == 102
     assert zones[4]["high_bpm"] == 167
 
-    state = build_default_planner_state(rhr=50, max_hr=180)
+    state = build_default_planner_state(race_name="City Marathon", race_date="2027-04-19", distance="Marathon", rhr=50, max_hr=180)
     assert len(state["daily_log"]) == 112
-    assert len(derive_schedule_weeks(state)) == 16
+    weeks = derive_schedule_weeks(state)
+    assert len(weeks) == 16
     assert compute_rhr_red_flag(state)["triggered"] is False
 
+    # Normal readiness summary
+    first_date = state["daily_log"][0]["date"]
+    cs_ok = build_command_strip_summary(state, weeks, zones, compute_rhr_red_flag(state), today_iso=first_date)
+    assert cs_ok["current_week"] == 1
+    assert cs_ok["readiness_status"] == "READY"
+    assert cs_ok["countdown_label"].endswith("to race")
+    assert cs_ok["today_workout"] is not None
+    assert cs_ok["weekly_volume_pct"] == 0
+
+    # Trigger RHR red flag -> readiness turns RED
     for i in range(3):
         state["daily_log"][i]["resting_hr"] = 58
     rf = compute_rhr_red_flag(state)
     assert rf["triggered"] is True
     assert rf["streak"] == 3
+    cs_red = build_command_strip_summary(state, weeks, zones, rf, today_iso=first_date)
+    assert cs_red["readiness_status"] == "RED"
 
 
-def test_planner_api_layout_isolation_and_coach_patch(tmp_path: Path):
+def test_classify_workout_day_and_valid_garmin_specs():
+    zones = compute_karvonen_zones(48, 182)
+    pace_hints = derive_pace_hints([
+        {"activityType": {"typeKey": "running"}, "averageSpeed": 3.0},
+        {"activityType": {"typeKey": "running"}, "averageSpeed": 3.2},
+    ])
+    assert "easy" in pace_hints and "marathon" in pace_hints and "threshold" in pace_hints
+
+    state = build_default_planner_state(race_date="2027-04-19", distance="Half Marathon")
+    categories_seen: set[str] = set()
+    pushable_count = 0
+    for row in state["daily_log"]:
+        info = classify_workout_day(row["planned"], hr_zones=zones, distance="Half Marathon", pace_hints=pace_hints)
+        categories_seen.add(info["category"])
+        assert info["hr_target"]
+        assert info["pace_target"]
+        if info["category"] == "rest":
+            assert info["garmin_workout"] is None
+        else:
+            assert info["garmin_workout"] is not None
+            spec = WorkoutSpec.model_validate(info["garmin_workout"])
+            assert spec.steps
+            pushable_count += 1
+
+    assert pushable_count > 80
+    assert {"easy", "quality", "long", "strength", "cross", "rest", "race"} <= categories_seen
+
+
+def test_planner_hq_api_isolation_push_preview_and_coach_patch(tmp_path: Path):
     captured: list[str] = []
     patch_reply = (
         "Swapped Thursday to an easy treadmill run.\n\n"
         "```plan_patch\n"
-        '{"daily_updates": [{"date": "2026-12-24", "planned": "Easy 4 mi Treadmill"}]}\n'
+        '{"daily_updates": [{"date": "2026-12-24", "planned": "Easy Run: 4 miles on Treadmill"}]}\n'
         "```"
     )
     app = _make_app(tmp_path, captured=captured, reply_text=patch_reply)
@@ -74,11 +158,19 @@ def test_planner_api_layout_isolation_and_coach_patch(tmp_path: Path):
     alice = {"X-User-Id": "alice"}
     bob = {"X-User-Id": "bob"}
 
-    # Entry point exists on landing page & /planner renders
-    assert "Open Planning Dashboard" in client.get("/").text
+    # Entry point exists on landing page & /planner renders Training HQ
+    assert "Open Orren Training HQ" in client.get("/").text
     planner_html = client.get("/planner").text
-    assert "Planning Dashboard" in planner_html
-    assert "Customize Windows" in planner_html
+    for expected in (
+        "Orren Training HQ",
+        "/static/orren-logo.png",
+        "coachTonePrefs",
+        "This Week",
+        "Block Roadmap",
+        "Coach's Playbook",
+        "Push to Garmin",
+    ):
+        assert expected in planner_html, f"Missing {expected!r} in /planner HTML"
 
     # Load default planner for alice
     res = client.get("/api/planner", headers=alice)
@@ -86,6 +178,21 @@ def test_planner_api_layout_isolation_and_coach_patch(tmp_path: Path):
     data = res.json()
     assert len(data["schedule_weeks"]) == 16
     assert len(data["hr_zones"]) == 5
+    assert "command_strip" in data
+    assert data["command_strip"]["readiness_status"] in ("READY", "GREEN", "YELLOW", "RED")
+    assert data["command_strip"]["today_workout"] is not None
+    assert "garmin_web_connected" in data
+
+    # Dry-run push endpoint accepts generated garmin_workout from enriched daily_log
+    pushable = next(r for r in data["state"]["daily_log"] if r.get("garmin_workout"))
+    prev_res = client.post(
+        "/api/workouts/push",
+        json={"workout": pushable["garmin_workout"], "schedule_date": pushable["date"], "dry_run": True},
+        headers=alice,
+    )
+    assert prev_res.status_code == 200
+    assert prev_res.json()["status"] == "preview"
+
     first_date = data["state"]["daily_log"][0]["date"]
 
     # Update layout, HR, daily log workout, and checklist for alice
@@ -113,13 +220,15 @@ def test_planner_api_layout_isolation_and_coach_patch(tmp_path: Path):
     assert bob_data["state"]["meta"]["rhr"] == 48
     assert bob_data["schedule_weeks"][0]["days"][0]["planned"] != "Custom Mobility Session"
 
-    # Coach endpoint accepts context_ref and extracts plan_patch JSON cleanly
+    # Coach endpoint accepts context_ref, tone prefs, and extracts plan_patch JSON cleanly
     coach = client.post(
         "/api/coach",
         json={
             "prompt": "Can we swap this to treadmill?",
             "planner_mode": True,
-            "context_ref": {"section": "Schedule", "label": "Wk 7 Thu", "text": "Norwegian 4x4"},
+            "tone_mode": "legends",
+            "tone_level": 7,
+            "context_ref": {"section": "Week 7", "label": "Thursday", "text": "Norwegian 4 × 4 Intervals"},
             "allow_signal_logging": False,
         },
         headers=alice,
@@ -127,8 +236,9 @@ def test_planner_api_layout_isolation_and_coach_patch(tmp_path: Path):
     assert coach.status_code == 200
     c = coach.json()
     assert "plan_patch" not in c["reply"]
-    assert c["plan_patch"]["daily_updates"][0]["planned"] == "Easy 4 mi Treadmill"
-    assert captured and "Norwegian 4x4" in captured[0]
+    assert c["plan_patch"]["daily_updates"][0]["planned"] == "Easy Run: 4 miles on Treadmill"
+    assert captured and "Norwegian 4 × 4 Intervals" in captured[0]
+    assert "zero shorthand" in captured[0].lower()
 
     # Reset restores defaults
     rst = client.post("/api/planner/reset", headers=alice)

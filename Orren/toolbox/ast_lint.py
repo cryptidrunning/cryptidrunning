@@ -277,16 +277,18 @@ def run_smoke(port: int, db_path: str, smoke_dir: str) -> int:
                 shots = [
                     ("desktop-home.png", f"{base_url}/", 1280, 800, False, "#runner-profile.visible"),
                     ("mobile-home.png", f"{base_url}/", 390, 844, True, "#runner-profile.visible"),
-                    ("desktop-planner.png", f"{base_url}/planner", 1280, 800, False, "#windows-grid .win-card"),
-                    ("mobile-planner.png", f"{base_url}/planner", 390, 844, True, "#windows-grid .win-card"),
+                    ("desktop-planner.png", f"{base_url}/planner", 1280, 800, False, ".workout-pill"),
+                    ("mobile-planner.png", f"{base_url}/planner", 390, 844, True, ".workout-pill"),
                 ]
                 landmarks_js = (
                     "header, main, .onboarding-card.visible, .debrief-card.visible, "
-                    ".messenger, .profile-card.visible, .win-card, #chat-dock.open"
+                    ".messenger, .profile-card.visible, #hq-command-strip, .cmd-card, "
+                    ".hq-tabs, .workout-pill, #chat-dock.open"
                 )
 
                 async with websockets.connect(ws_url, max_size=25_000_000) as ws:
                     cid = 0
+                    js_exceptions: list[str] = []
 
                     async def cdp(method: str, params: dict | None = None) -> dict:
                         nonlocal cid
@@ -294,12 +296,23 @@ def run_smoke(port: int, db_path: str, smoke_dir: str) -> int:
                         await ws.send(json.dumps({"id": cid, "method": method, "params": params or {}}))
                         while True:
                             msg = json.loads(await ws.recv())
+                            if msg.get("method") == "Runtime.exceptionThrown":
+                                details = (msg.get("params") or {}).get("exceptionDetails") or {}
+                                desc = (
+                                    (details.get("exception") or {}).get("description")
+                                    or details.get("text")
+                                    or "Uncaught JS exception"
+                                )
+                                js_exceptions.append(str(desc))
                             if msg.get("id") == cid:
                                 if "error" in msg:
                                     raise RuntimeError(f"CDP {method} failed: {msg['error']}")
                                 return msg.get("result", {})
 
+                    await cdp("Runtime.enable")
+
                     for name, url, w, h, is_mobile, wait_sel in shots:
+                        js_exceptions.clear()
                         await cdp(
                             "Emulation.setDeviceMetricsOverride",
                             {"width": w, "height": h, "deviceScaleFactor": 1, "mobile": is_mobile},
@@ -326,6 +339,8 @@ def run_smoke(port: int, db_path: str, smoke_dir: str) -> int:
                             errors.append(f"{name}: timed out waiting for {wait_sel}")
                             continue
                         await asyncio.sleep(0.15)
+                        if js_exceptions:
+                            errors.append(f"{name}: JS exception(s): {js_exceptions[:3]}")
 
                         bounds_expr = f"""(() => {{
                           const iw = window.innerWidth;

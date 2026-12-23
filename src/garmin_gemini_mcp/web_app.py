@@ -25,9 +25,12 @@ from .personal_api import GarminPersonalAPIClient
 from .planner_ui import PLANNER_HTML
 from .planning_dashboard import (
     apply_plan_patch,
+    build_command_strip_summary,
     build_default_planner_state,
+    classify_workout_day,
     compute_karvonen_zones,
     compute_rhr_red_flag,
+    derive_pace_hints,
     derive_schedule_weeks,
     merge_activities_into_daily_log,
 )
@@ -1170,7 +1173,7 @@ INDEX_HTML = """<!DOCTYPE html>
         <summary>Plan &amp; Races (A/B/C)</summary>
         <div class="lib-body">
           <div style="display:flex;justify-content:flex-end;margin-bottom:0.55rem;">
-            <a href="/planner" style="display:inline-flex;align-items:center;gap:0.35rem;text-decoration:none;font-size:0.8rem;font-weight:700;color:var(--primary);background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:0.32rem 0.7rem;">Open Planning Dashboard &#8599;</a>
+            <a href="/planner" style="display:inline-flex;align-items:center;gap:0.35rem;text-decoration:none;font-size:0.8rem;font-weight:700;color:var(--primary);background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:0.32rem 0.7rem;">Open Orren Training HQ &#8599;</a>
           </div>
           <div id="cycle-empty-setup" class="race-setup-card" style="display:none;">
             <h4>Set Up Your Race Schedule</h4>
@@ -3192,10 +3195,22 @@ def create_web_app(
     def _planner_response_payload(user_id: str, state: dict[str, Any]) -> dict[str, Any]:
         conn = _connector_for_user(user_id)
         garmin_ok = conn.personal_client is not None or conn.web_client.is_authenticated
+        garmin_web_connected = bool(conn.web_client.is_authenticated)
         use_sample = _is_sample_mode(user_id) and not garmin_ok
         activities: list[dict[str, Any]] = []
+        debrief: dict[str, Any] | None = None
         if use_sample:
+            from datetime import datetime, timezone
+
+            today_str = datetime.now(timezone.utc).date().isoformat()
             activities = get_sample_activities()
+            debrief = build_post_run_debrief(
+                activities,
+                sleep=get_sample_sleep(today_str),
+                hrv=get_sample_hrv(today_str),
+                training_readiness=get_sample_training_readiness(today_str),
+                last_rpe=None,
+            )
         elif garmin_ok:
             try:
                 resp = conn.get_activities(start=0, limit=30)
@@ -3205,11 +3220,34 @@ def create_web_app(
                 pass
         display_state = merge_activities_into_daily_log(state, activities)
         meta = display_state.get("meta") or {}
+        distance = str(meta.get("distance") or "Marathon")
+        hr_zones = compute_karvonen_zones(int(meta.get("rhr") or 48), int(meta.get("max_hr") or 182))
+        pace_hints = derive_pace_hints(activities)
+        for row in display_state.get("daily_log") or []:
+            row.update(
+                classify_workout_day(
+                    str(row.get("planned") or ""),
+                    hr_zones=hr_zones,
+                    distance=distance,
+                    pace_hints=pace_hints,
+                )
+            )
+        schedule_weeks = derive_schedule_weeks(display_state)
+        red_flag = compute_rhr_red_flag(display_state)
+        command_strip = build_command_strip_summary(
+            display_state,
+            schedule_weeks,
+            hr_zones,
+            red_flag,
+            debrief=debrief,
+        )
         return {
             "state": display_state,
-            "schedule_weeks": derive_schedule_weeks(display_state),
-            "hr_zones": compute_karvonen_zones(int(meta.get("rhr") or 48), int(meta.get("max_hr") or 182)),
-            "red_flag": compute_rhr_red_flag(display_state),
+            "schedule_weeks": schedule_weeks,
+            "hr_zones": hr_zones,
+            "red_flag": red_flag,
+            "command_strip": command_strip,
+            "garmin_web_connected": garmin_web_connected,
             "sample_mode": use_sample,
         }
 
@@ -4251,7 +4289,9 @@ def create_web_app(
             planner_hint = (
                 "\n\nIf the user asks to MODIFY the plan, include a fenced ```plan_patch JSON block "
                 "using only keys: meta, daily_updates ([{date, planned, notes, coach_comments}]), "
-                "or checklist_updates ([{id, done}]). Otherwise answer concisely without a patch."
+                "or checklist_updates ([{id, done}]). Write all workout descriptions in plain English "
+                "with zero shorthand (spell out miles, recovery, Zone 2, Bulgarian Split Squats, "
+                "Single-Leg Romanian Deadlifts, etc.). Otherwise answer concisely without a patch."
             )
         full_prompt = build_coach_prompt(
             prompt + ref_text + history_text + planner_hint,

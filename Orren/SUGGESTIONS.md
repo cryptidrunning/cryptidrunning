@@ -2,29 +2,35 @@
 
 > Maintained using `Global Tools/core/0-strategy/proactive-advisor.md`. Active proposals are capped at 3.
 
-Last reviewed: 2026-12-22
+Last reviewed: 2026-12-23
 
 ## 1. Active Proposals (Max 3, Ranked)
 
 | # | Proposal | Lens | Impact | Effort | Cost | Why Now | Proof of Done |
 | :- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | **Opt-In Full Google OAuth Read-Only Calendar Connect** | User Friction & OSS | Med | L | $0 | Founder prefers full Google OAuth read-only connect over pasting `.ics` URLs, parked behind the Beta login sequence. | OAuth connect/disconnect in Account & Setup injects 7-day busy windows into `adaptive_reschedule` / `/api/coach` with zero calendar writes. |
-| 2 | **1-Click "Try Sample Runner Data" Sandbox Mode** | User Friction & Activation | Med | S | $0 | New signed-in visitors still see empty `In Focus` / Debrief cards until they fetch a Garmin Personal API Key or enter SSO credentials. A synthetic 14-day run/sleep/HRV sample toggle lets Alpha friends test Orren in `<10s` before linking Garmin. | Signed-in visitor activates Sample Mode, Debrief Card + `/api/coach` respond with sample physiology in `<10s`, and saving real Garmin credentials exits Sample Mode cleanly. |
+| 1 | **Opt-In Full Google OAuth Read-Only Calendar Connect** | User Friction & OSS | Med | L | $0 | Founder explicitly prefers full Google OAuth read-only connect over `.ics` URL paste; Auth0 login and `/planner` are live, so 7-day busy windows can feed straight into `adaptive_reschedule`, `/planner`, and `/api/coach`. | Opt-in OAuth connect/disconnect in Account & Setup injects 7-day busy windows into `adaptive_reschedule` / `/api/coach` with zero calendar writes and `pytest` token-isolation coverage. |
+| 2 | **Global Tools v2 Phase 2 (`PostToolUse` Auto-Lint Hook, `SessionStart` Loader & AI Eval Gate)** | Process & Reliability | Med | M | $0 | Phase 1 (`proof-guard.py` + `verify-all.ps1`) gates `git push`, but `hooks-playbook.md` still has two unbuilt 0-token hooks (`PostToolUse` fast lint nudge and `SessionStart` `BRAIN.md` reminder) and `eval_orren.py` is not yet wired into `verify-all.ps1`. | 0-token `PostToolUse` + `SessionStart` hooks added to `Global Tools/hooks/` with unit tests, `eval_orren.py` wired into `verify-all.ps1`, and `doctor.ps1` + `install-global.ps1` pass cleanly. |
+| 3 | **Live Render Smoke Mode in `verify-live.ps1`** | Architecture, Cost & Reliability | Med | S | $0 | `verify-all.ps1` smoke-tests localhost SQLite only, while Render Free (`cryptidrunning.onrender.com`) runs Auth0 + Supabase Postgres + cold starts; adding a live-URL check for `/api/health`, OAuth metadata, and `/` + `/planner` HTML/JS integrity catches production regressions in one command post-push. | `Orren/toolbox/verify-live.ps1 -PublicUrl https://cryptidrunning.onrender.com` verifies live health, OAuth metadata, and `/` + `/planner` HTTP 200 + zero inline-JS syntax errors in `<15s` with `PASS`/`FAIL` output. |
 
 ## 2. Founder Questions (Input Needed to Shape Next Cycle)
-1. **Auth0 vs. Frictionless Link:** Should Alpha testers be *required* to sign in with Auth0 Universal Login (`#1`), or keep anonymous cookie mode as fallback with optional Auth0 sign-in to sync across devices?
-2. **Google Calendar Integration Path:** Is pasting a read-only Google Calendar Secret `.ics` URL in Account & Setup acceptable for Alpha (`#2`), or do you want full Google OAuth read-only calendar connect?
-3. **First-Impression Priority:** Between `#2` (`.ics` schedule-aware rescheduling) and `#3` (1-click Sample Mode for curious friends), which removes the bigger blocker for the friends you're inviting this week?
+1. **Next Cycle Priority:** Which track do you want to tackle next — **#1 Opt-In Google OAuth Read-Only Calendar** (user-facing coaching feature), **#2 Global Tools v2 Phase 2** (0-token `PostToolUse`/`SessionStart` hooks + AI eval gate), or **#3 Live Render Smoke Mode**?
+2. **Google Calendar Scope:** If we build `#1`, should 7-day busy windows feed only into Orren's coach/rescheduler replies first, or also appear as read-only busy chips inside `/planner`'s weekly schedule?
+3. **Alpha Tester Signal:** Have any Alpha friends tried live `1-click Sample Mode` or `/planner` yet, or should we prioritize a UX polish pass from first tester impressions before adding new features?
 
 ## 3. Skill & Structure Add-Ons
 - [x] Added `Global Tools/core/0-strategy/proactive-advisor.md` + `Global Tools/templates/SUGGESTIONS-template.md` + registered in `Global Tools/MASTER-INDEX.md`.
 - [x] Added `Global Tools/hooks/session-guard.py` (0-token `PreInvocation` hook), `core/2-principles/session-handoff.md`, and `core/2-principles/hooks-playbook.md` (with **Hook Nudge** detection + `proactive-advisor.md` integration).
 - [x] **Hook Nudge:** Built 0-token `PreToolUse` **Secret-Leak Blocker** hook (`Global Tools/hooks/secret-guard.py`) wired into `.agents/hooks.json`, `Global Tools/hooks/hooks.json`, and `install-global.ps1`.
 - [x] Run `powershell -ExecutionPolicy Bypass -File ".\Global Tools\install-global.ps1"` to sync `Global Tools` and register the global `session-guard` hook in `~/.gemini/config/hooks.json`.
+- [x] Shipped Global Tools v2 Phase 1 (`proof-guard.py`, `verify-all.ps1`, `ast_lint.py`, and `Orren/FEATURE-MAP.md` in commit `12a885a`).
+- [ ] **Hook Nudge:** Add a 0-token `PostToolUse` fast lint hook (`edit_file|write_file` → `Orren/toolbox/ast_lint.py`) in `hooks.json` so syntax, `jwt_loader`/`jwt_saver`, and inline-JS regex bugs are caught right after every edit (pending approval in Phase 2).
 
 ## 4. Decision Log
 | Date | Proposal | Status | Reason / Notes |
 | :--- | :--- | :--- | :--- |
+| 2026-12-23 | 1-Click "Try Sample Runner Data" Sandbox Mode | Accepted | Shipped in commit `0896406` (`POST /api/sample-mode`, `sample_data.py`, `test_sample_mode.py`). |
+| 2026-12-23 | 6-Window Planning Dashboard (`/planner`) | Accepted | Shipped in commit `0896406` (`planner_ui.py`, `planning_dashboard.py`), polished with raw-string regex fix and `390x844` mobile layout in `12a885a`. |
+| 2026-12-23 | Global Tools v2 Phase 1 (Proof Gate + AST/JS/Smoke Lint + Feature Map) | Accepted | Shipped in commit `12a885a` (`proof-guard.py`, `verify-all.ps1`, `ast_lint.py`, `Orren/FEATURE-MAP.md`, stateful `session-handoff.md`). |
 | 2026-12-22 | Beta Auth0 Universal Login + 1-Click Google Login Sequence | Accepted | Shipped Beta auth gate (`401` on unauthenticated `/api/*`), direct `connection=google-oauth2` button, anti-spoofing (`X-User-Id` blocked when Auth0+Alpha active), `orren_uid` → Auth0 migration on `/callback`, and Copy ID button on `/profile`. |
 | 2026-12-22 | Google Calendar `.ics` Secret URL Shortcut | Rejected | Founder prefers full Google OAuth read-only connect instead of `.ics` URL paste; parked behind login sequence. |
 | 2026-12-22 | PreToolUse Secret-Leak Blocker Hook | Accepted | Shipped `Global Tools/hooks/secret-guard.py` (0-token `PreToolUse`, pure stdlib, fail-open, redacted deny reasons) + unit tests + global installer wiring. |
