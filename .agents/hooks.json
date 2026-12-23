@@ -1,0 +1,11 @@
+{
+  "session-guard": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python \"../Global Tools/hooks/session-guard.py\"",
+        "timeout": 5
+      }
+    ]
+  }
+}

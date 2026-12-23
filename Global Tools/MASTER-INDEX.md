@@ -15,7 +15,7 @@
 ## Core — Phase 0: Strategy & Pre-Flight (`core/0-strategy/`)
 | File | What It's For | When NOT to Load |
 | :--- | :--- | :--- |
-| [core/0-strategy/ambition-rewriter.md](./core/0-strategy/ambition-rewriter.md) | Pre-execution prompt re-engineering (Altitude/Depth/Range/Outside Judge) + Tier A/B + User Coaching Note | Skip on urgent bug fixes or 1-line edits |
+| [core/0-strategy/ambition-rewriter.md](./core/0-strategy/ambition-rewriter.md) | Pre-execution prompt re-engineering (Altitude/Depth/Range/Outside Judge) + One Clear Recommendation + User Coaching Note | Skip on urgent bug fixes or 1-line edits |
 | [core/0-strategy/proactive-advisor.md](./core/0-strategy/proactive-advisor.md) | Macro trajectory review between cycles: max 3 ranked proposals + Founder Questions (`SUGGESTIONS.md`) | Skip during scoped execution or urgent fixes |
 
 ## Core — Phase 1: Execution Loop (`core/1-loop/`)
@@ -31,6 +31,8 @@
 | :--- | :--- | :--- |
 | [core/2-principles/token-efficiency.md](./core/2-principles/token-efficiency.md) | Cut AI token burn (fresh sessions, Code Mode, progressive disclosure, model tiering) | Skip if already following `BRAIN.md` token rules |
 | [core/2-principles/multi-model-relay.md](./core/2-principles/multi-model-relay.md) | Role-split across Claude/GPT/Gemini buckets + free web chat relay loop for basic/low tiers | Skip on single-turn trivial edits |
+| [core/2-principles/session-handoff.md](./core/2-principles/session-handoff.md) | 1-word `handoff` procedure: writes `<30`-line `HANDOFF.md` and spawns a fresh `flash` chat automatically | Skip in short chats (<30 steps) |
+| [core/2-principles/hooks-playbook.md](./core/2-principles/hooks-playbook.md) | Rules vs. Skills vs. Hooks guide, catalog of 5 high-ROI 0-token hooks, and the Hook Nudge rule | Skip when editing unrelated app logic |
 | [core/2-principles/reuse-first-audit.md](./core/2-principles/reuse-first-audit.md) | Audit existing toolbox, open solutions & plugins + enforce $0 free-tier default before building | Skip for 1-line copy/style edits |
 
 ## Core — Phase 3: Maintenance (`core/3-maintain/`)
@@ -55,7 +57,7 @@
 ## Starter Templates (`templates/`)
 | File | What It's For | When NOT to Load |
 | :--- | :--- | :--- |
-| [templates/AMBITION-BRIEF-template.md](./templates/AMBITION-BRIEF-template.md) | 1-page pre-flight Ambition Brief (Altitude/Depth/Range + Tier A/B + Coaching Note) | Skip for minor bug fixes |
+| [templates/AMBITION-BRIEF-template.md](./templates/AMBITION-BRIEF-template.md) | 1-page pre-flight Ambition Brief (Altitude/Depth/Range + Re-Engineered Prompt + Coaching Note) | Skip for minor bug fixes |
 | [templates/SUGGESTIONS-template.md](./templates/SUGGESTIONS-template.md) | Blank `[Project]/SUGGESTIONS.md` starter for ranked proposals & decision log | Skip if project already has `SUGGESTIONS.md` |
 | [templates/BRAIN-template.md](./templates/BRAIN-template.md) | Blank `[Project]/BRAIN.md` starter (includes `Active Packs`) | Skip if project already has `BRAIN.md` |
 | [templates/PLAYBOOK-template.md](./templates/PLAYBOOK-template.md) | Blank `[Project]/PLAYBOOK.md` starter | Skip before finishing Playbook Interview |
@@ -71,6 +73,8 @@
 ## CLI Tools, Prompts & Setup Scripts
 | File | What It's For | When NOT to Load |
 | :--- | :--- | :--- |
+| [hooks/session-guard.py](./hooks/session-guard.py) | 0-token `PreInvocation` hook: blocks `/compact + text` and heavy-model bloat, nudges `handoff` and new hooks | Invoked automatically by `hooks.json` |
+| [hooks/hooks.json](./hooks/hooks.json) | Antigravity lifecycle hook config wiring `session-guard.py` | Installed globally by `install-global.ps1` |
 | [new-project.ps1](./new-project.ps1) | 1-command scaffolder (`-Name`, `-Packs`) for any new software or non-software project | Only when bootstrapping a new project |
 | [pack-context.ps1](./pack-context.ps1) | Bundles a secret-scrubbed `<2,500`-token Relay Packet to clipboard for free web chats or fresh IDE sessions | Skip when continuing an active short chat |
 | [doctor.ps1](./doctor.ps1) | Outside Judge linter: checks links, core purity, registry completeness & `BRAIN.md` budget | Run after editing `Global Tools` or `BRAIN.md` |

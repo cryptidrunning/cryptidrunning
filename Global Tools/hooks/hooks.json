@@ -1,0 +1,11 @@
+{
+  "session-guard": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python \"./session-guard.py\"",
+        "timeout": 5
+      }
+    ]
+  }
+}

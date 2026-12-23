@@ -20,8 +20,39 @@ $SkillDst = Join-Path $SkillDir "SKILL.md"
 (Get-Content -Raw -Path $SkillSrc).Replace("C:\Users\Chris\Documents\Global Tools", $TargetDir) |
     Set-Content -Path $SkillDst -Encoding UTF8
 
+Write-Host "3. Registering global session-guard hook at: $env:USERPROFILE\.gemini\config\hooks.json"
+$HooksDst = Join-Path $env:USERPROFILE ".gemini\config\hooks.json"
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $HooksDst) | Out-Null
+$GuardScript = Join-Path $TargetDir "hooks\session-guard.py"
+$GuardSpec = [ordered]@{
+    PreInvocation = @(
+        [ordered]@{
+            type    = "command"
+            command = "python `"$GuardScript`""
+            timeout = 5
+        }
+    )
+}
+if (Test-Path $HooksDst) {
+    $rawHooks = Get-Content -Raw -Encoding UTF8 $HooksDst
+    if ([string]::IsNullOrWhiteSpace($rawHooks)) {
+        $hooksObj = [ordered]@{ "session-guard" = $GuardSpec }
+    } else {
+        $hooksObj = $rawHooks | ConvertFrom-Json
+        if ($null -eq $hooksObj -or ($hooksObj -isnot [PSCustomObject])) {
+            throw "Existing hooks.json at $HooksDst is not a JSON object; aborting merge."
+        }
+        $hooksObj | Add-Member -NotePropertyName "session-guard" -NotePropertyValue $GuardSpec -Force
+    }
+} else {
+    $hooksObj = [ordered]@{ "session-guard" = $GuardSpec }
+}
+$hooksJson = $hooksObj | ConvertTo-Json -Depth 10
+[System.IO.File]::WriteAllText($HooksDst, $hooksJson, [System.Text.UTF8Encoding]::new($false))
+
 Write-Host "`n[DONE] Global Tools installed!"
 Write-Host "  - Standalone library: $TargetDir"
 Write-Host "  - Master Index:       $TargetDir\MASTER-INDEX.md"
 Write-Host "  - Global Skill:       $SkillDst"
+Write-Host "  - Global Hook:        $HooksDst (session-guard)"
 Write-Host "`nIn any new Antigravity chat, say: 'Use global-tools to bootstrap [ProjectName].'"

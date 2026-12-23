@@ -10,12 +10,12 @@ Read this file FIRST in every fresh session working on **Cryptid Running's Coach
 
 ## 2. File Map (Load Just-In-Time)
 - Process: `Orren/PLAYBOOK.md`
-- Reusable Assets: `Orren/toolbox/INDEX.md` and `Global Tools/INDEX.md`
+- Reusable Assets: `Orren/toolbox/INDEX.md` and `Global Tools/MASTER-INDEX.md`
 - Verification Gate: `Orren/PROOF.md`
 - Proactive Trajectory & Proposals: `Orren/SUGGESTIONS.md` (via `Global Tools/core/0-strategy/proactive-advisor.md`)
 - Pre-Flight Ambition Rewriter: `Global Tools/core/0-strategy/ambition-rewriter.md`
-- Core Code: `src/garmin_gemini_mcp/` (`web_app.py`, `skills.py`, `cloud_app.py`, `connector.py`, `personal_api.py`, `web_client.py`, `user_store.py`, `oauth.py`, `server.py`, `analytics.py`)
-- DB Migration: `supabase/migrations/001_user_credentials.sql`
+- Core Code: `src/garmin_gemini_mcp/` (`web_app.py`, `skills.py`, `cloud_app.py`, `auth0_web.py`, `codemode.py`, `connector.py`, `personal_api.py`, `web_client.py`, `user_store.py`, `oauth.py`, `server.py`, `analytics.py`)
+- DB Migrations: `supabase/migrations/` (`001_user_credentials.sql`, `002_oauth_kv.sql`, `003_feature_signals.sql`)
 
 ## 3. Hard Guardrails
 - **Cost:** $0 free tools only—never introduce paid hosting/APIs without explicit approval.
@@ -35,3 +35,4 @@ Read this file FIRST in every fresh session working on **Cryptid Running's Coach
 - `2026-12-17` — Use `gemini-3.5-flash-lite` as fast verified model/fallback and live-test `/api/coach` — `gemini-4-hydrogen` hung >60s and `gemini-2.5-flash` returned 404.
 - `2026-12-17` — Isolate all `web_app` tests with `tmp_path` SQLite URLs — otherwise pytest hits real `data/users.db`.
 - `2026-12-17` — Keep chat replies concise, technical, and factual (~100–150 words) unless Tone Dial or user explicitly requests otherwise — generic/wordy Garmin recaps fail user value.
+- `2026-12-22` — Send `/compact` alone and never switch to a heavy/different provider model mid-long-thread — combining `/compact & ...` skips compaction and switching mid-thread breaks prompt caching (enforced by `Global Tools/hooks/session-guard.py`; reply `handoff` instead).

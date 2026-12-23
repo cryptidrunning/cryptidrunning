@@ -12,7 +12,7 @@ Before writing suggestions, quickly evaluate the current codebase, live system, 
 1. **User Friction & Activation:** What prevents a brand-new user from getting real value in under 60 seconds? (Cold starts, confusing setup, missing feedback loops, dead ends.)
 2. **Architecture, Cost & Reliability:** What will break first under real users on the $0 free tier? (Container sleep, in-memory state, token bloat, unpersisted sessions, security hygiene.)
 3. **Underutilized Tools & OSS:** What installed plugins, MCP servers, skills, or GitHub OSS tools are sitting idle that could replace custom code or unlock a major capability?
-4. **Process & Structure Add-Ons:** What repeated friction in our workflow deserves a new skill, template, hook, or verification script in `Global Tools/` or `[Project]/toolbox/`?
+4. **Process & Structure Add-Ons:** What repeated friction in our workflow deserves a new skill, template, hook, or verification script in `Global Tools/` or `[Project]/toolbox/`? Also check if any repeated manual check, reminder, or mistake from this cycle should become a 0-token `hooks.json` hook (**Hook Nudge**, see `core/2-principles/hooks-playbook.md`).
 
 ## Output Discipline (KISS, Anti-Noise)
 - **Max 3 proposals** per review — ranked `#1`, `#2`, `#3` by Impact ÷ Effort. Never dump a 15-item wishlist.
@@ -20,6 +20,7 @@ Before writing suggestions, quickly evaluate the current codebase, live system, 
   - **Impact / Effort / Cost** (must respect project $0 guardrails unless explicitly flagged).
   - **Why now** (grounded in concrete project state, not generic advice).
   - **Proof of Done** (1 measurable check).
+- **Hook Nudge (0–1 per review):** If a repeated check, reminder, or preventable mistake showed up this cycle, add 1 line recommending a 0-token `hooks.json` hook (naming the lifecycle event + trigger) and wait for approval before installing.
 - **End with 2–3 Founder Questions** — high-leverage questions only the human can answer (target user, priority trade-off, taste/tone call, real-world constraint) so proposals sharpen over time.
 
 ## Human-in-the-Loop Guardrail
