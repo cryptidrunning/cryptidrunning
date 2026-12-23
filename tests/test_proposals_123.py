@@ -141,3 +141,60 @@ async def test_persisted_sso_tokens_restore_in_mcp_server(tmp_path, monkeypatch)
         assert '"score": 88' in text
     finally:
         auth_context_var.reset(tok)
+
+
+def test_web_ui_chat_workout_extraction_preview_and_push(tmp_path):
+    settings = Settings(
+        gemini_api_key="fake-key",
+        gemini_model="gemini-3.5-flash-lite",
+        database_url=f"sqlite:///{tmp_path / 'wk_push.db'}",
+    )
+    connector = MagicMock()
+    connector.settings = settings
+    connector.personal_client = MagicMock()
+    connector.web_client.is_authenticated = True
+    connector.get_activities.return_value = {"source": "personal_api", "data": []}
+    connector.create_workout.side_effect = lambda spec, schedule_date=None, dry_run=False: (
+        {"dry_run": True, "payload": {"workoutName": spec.name}}
+        if dry_run
+        else {"dry_run": False, "workout_id": 98765, "scheduled": {"date": schedule_date}}
+    )
+
+    sample_reply = (
+        "Here is Wednesday's sub-threshold session:\n"
+        "```garmin-workout\n"
+        '{"schedule_date": "2026-12-23", "name": "Sub-Threshold 3x6min", "sport": "running", "steps": ['
+        '{"kind": "step", "step_type": "warmup", "end_condition": "time", "duration_seconds": 900, "target_type": "no_target"},'
+        '{"kind": "repeat", "iterations": 3, "steps": ['
+        '{"kind": "step", "step_type": "interval", "end_condition": "time", "duration_seconds": 360, "target_type": "heart_rate_range", "target_min": 158, "target_max": 164},'
+        '{"kind": "step", "step_type": "recovery", "end_condition": "time", "duration_seconds": 90, "target_type": "no_target"}'
+        "]}"
+        "]}\n"
+        "```"
+    )
+    fake_genai = MagicMock()
+    fake_genai.models.generate_content.return_value = MagicMock(text=sample_reply)
+
+    app = create_web_app(settings, connector=connector, genai_client_factory=lambda _k: fake_genai)
+    client = TestClient(app)
+
+    r_coach = client.post("/api/coach", json={"prompt": "Build Wednesday's workout", "skill_id": "workout_pusher"})
+    assert r_coach.status_code == 200
+    body = r_coach.json()
+    assert "```garmin-workout" not in body["reply"]
+    assert len(body["workouts"]) == 1
+    wk = body["workouts"][0]
+    assert wk["workout"]["name"] == "Sub-Threshold 3x6min"
+    assert wk["schedule_date"] == "2026-12-23"
+
+    # Preview (dry_run=True)
+    r_prev = client.post("/api/workouts/push", json={"workout": wk["workout"], "schedule_date": "2026-12-23", "dry_run": True})
+    assert r_prev.status_code == 200
+    assert r_prev.json()["status"] == "preview"
+    assert r_prev.json()["step_count"] == 2
+
+    # Live push (dry_run=False)
+    r_push = client.post("/api/workouts/push", json={"workout": wk["workout"], "schedule_date": "2026-12-23", "dry_run": False})
+    assert r_push.status_code == 200
+    assert r_push.json()["status"] == "pushed"
+    assert r_push.json()["workout_id"] == 98765

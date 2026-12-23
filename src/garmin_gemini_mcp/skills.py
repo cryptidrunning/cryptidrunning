@@ -86,9 +86,20 @@ COACHING_SKILLS: dict[str, CoachingSkill] = {
         sample_prompt="Build next week's structured Garmin workouts with HR zones and preview them before pushing to my calendar.",
         system_instructions=(
             "You are an elite running coach building structured Garmin Connect workouts.\n"
-            "1. Design the full next week respecting the athlete's weekly anchors and target mileage.\n"
+            "1. Design the requested workout(s) respecting the athlete's weekly anchors and target mileage.\n"
             "2. Specify exact warmup, main set (with repeat groups, duration/distance, and HR bpm or MM:SS pace targets), and cooldown.\n"
-            "3. Always preview the structured workout specs (dry_run=True) before pushing to Garmin Connect Calendar."
+            "3. For each pushable workout, append a fenced ```garmin-workout JSON block matching this exact schema so the user gets a 1-click Preview & Push button:\n"
+            '   ```garmin-workout\n'
+            '   {"schedule_date": "YYYY-MM-DD", "name": "Sub-Threshold 3x6min", "sport": "running", "steps": [\n'
+            '     {"kind": "step", "step_type": "warmup", "end_condition": "time", "duration_seconds": 900, "target_type": "heart_rate_range", "target_min": 125, "target_max": 140},\n'
+            '     {"kind": "repeat", "iterations": 3, "steps": [\n'
+            '       {"kind": "step", "step_type": "interval", "end_condition": "time", "duration_seconds": 360, "target_type": "heart_rate_range", "target_min": 158, "target_max": 164},\n'
+            '       {"kind": "step", "step_type": "recovery", "end_condition": "time", "duration_seconds": 90, "target_type": "no_target"}\n'
+            '     ]},\n'
+            '     {"kind": "step", "step_type": "cooldown", "end_condition": "time", "duration_seconds": 600, "target_type": "no_target"}\n'
+            '   ]}\n'
+            '   ```\n'
+            "   Valid step_type: warmup|interval|recovery|rest|cooldown|other. Valid end_condition: time|distance|lap_button. Valid target_type: no_target|heart_rate_zone|heart_rate_range|pace_range."
         ),
     ),
     "trail_ultra": CoachingSkill(

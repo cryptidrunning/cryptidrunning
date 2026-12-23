@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from typing import Any, Callable
 
 from google import genai
@@ -16,6 +17,7 @@ from .analytics import analyze_running_history, build_rpg_stats, build_year_in_s
 from .auth0_web import Auth0WebAuth
 from .config import Settings
 from .connector import GarminConnector
+from .models import WorkoutSpec
 from .oauth import Auth0TokenVerifier
 from .personal_api import GarminPersonalAPIClient
 from .skills import build_coach_prompt, list_skills
@@ -284,6 +286,33 @@ INDEX_HTML = """<!DOCTYPE html>
       border-radius: 5px;
       color: #0f172a;
     }
+    .workout-push-card {
+      margin-top: 0.65rem;
+      padding: 0.7rem 0.85rem;
+      background: #f8fafc;
+      border: 1px solid #bfdbfe;
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+    .workout-push-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;
+    }
+    .workout-push-title { font-weight: 700; font-size: 0.86rem; color: var(--text); }
+    .workout-push-actions { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+    .workout-push-actions input[type="date"] {
+      font: inherit; font-size: 0.78rem; padding: 0.25rem 0.45rem;
+      border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface);
+    }
+    .workout-push-actions button { padding: 0.3rem 0.68rem; font-size: 0.78rem; }
+    .workout-preview-box {
+      display: none; font-size: 0.78rem; color: #334155;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 8px; padding: 0.5rem 0.65rem;
+    }
+    .workout-preview-box.open { display: block; }
+    .workout-preview-box ul { margin: 0.25rem 0 0; padding-left: 1.1rem; }
     .typing-dots { display: inline-flex; gap: 4px; align-items: center; padding: 0.2rem 0; }
     .typing-dots span {
       width: 6px; height: 6px; border-radius: 50%; background: var(--muted);
@@ -1391,6 +1420,89 @@ INDEX_HTML = """<!DOCTYPE html>
     }
 
     const chatHistory = [];
+    const workoutRegistry = {};
+    let workoutCardSeq = 0;
+
+    function formatStepSummary(item) {
+      if (item.kind === 'repeat') {
+        const inner = (item.steps || []).map(formatStepSummary).join(' + ');
+        return `${item.iterations}x (${inner})`;
+      }
+      const cond = item.end_condition === 'time'
+        ? `${Math.round((item.duration_seconds || 0) / 60 * 10) / 10} min`
+        : (item.end_condition === 'distance' ? `${Math.round((item.distance_meters || 0) / 100) / 10} km` : 'Lap');
+      let tgt = '';
+      if (item.target_type === 'heart_rate_range') tgt = ` @ ${item.target_min}-${item.target_max} bpm`;
+      else if (item.target_type === 'heart_rate_zone') tgt = ` @ Z${item.target_zone}`;
+      else if (item.target_type === 'pace_range') tgt = ` @ ${item.pace_max}-${item.pace_min}/${item.pace_unit || 'km'}`;
+      return `${item.step_type}: ${cond}${tgt}`;
+    }
+
+    function renderWorkoutCards(parentEl, workouts) {
+      if (!Array.isArray(workouts) || !workouts.length) return;
+      for (const item of workouts) {
+        const cid = 'wk-' + (++workoutCardSeq);
+        workoutRegistry[cid] = item;
+        const wk = item.workout || {};
+        const sched = item.schedule_date || '';
+        const card = document.createElement('div');
+        card.className = 'workout-push-card';
+        card.innerHTML = `
+          <div class="workout-push-head">
+            <span class="workout-push-title">${escapeHtml(wk.name || 'Structured Workout')}</span>
+            <div class="workout-push-actions">
+              <input type="date" id="${cid}-date" value="${escapeHtml(sched)}" title="Optional Garmin Calendar date" />
+              <button type="button" class="secondary" onclick="previewOrPushWorkout('${cid}', true)">Preview</button>
+              <button type="button" id="${cid}-push-btn" onclick="previewOrPushWorkout('${cid}', false)">Push to Garmin</button>
+            </div>
+          </div>
+          <div id="${cid}-preview" class="workout-preview-box"></div>
+          <div id="${cid}-status" class="msg" style="margin-top:0;"></div>
+        `;
+        parentEl.appendChild(card);
+      }
+    }
+
+    async function previewOrPushWorkout(cid, dryRun) {
+      const entry = workoutRegistry[cid];
+      if (!entry) return;
+      const dateEl = document.getElementById(`${cid}-date`);
+      const prevEl = document.getElementById(`${cid}-preview`);
+      const statusEl = document.getElementById(`${cid}-status`);
+      const pushBtn = document.getElementById(`${cid}-push-btn`);
+      const scheduleDate = dateEl && dateEl.value ? dateEl.value : null;
+
+      if (!dryRun && pushBtn) { pushBtn.disabled = true; pushBtn.textContent = 'Pushing...'; }
+      try {
+        const res = await fetch('/api/workouts/push', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ workout: entry.workout, schedule_date: scheduleDate, dry_run: dryRun })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          statusEl.className = 'msg err';
+          statusEl.textContent = data.error || 'Could not push workout.';
+          if (!dryRun && pushBtn) { pushBtn.disabled = false; pushBtn.textContent = 'Push to Garmin'; }
+          return;
+        }
+        if (dryRun) {
+          const stepsHtml = (entry.workout.steps || []).map(s => `<li>${escapeHtml(formatStepSummary(s))}</li>`).join('');
+          prevEl.className = 'workout-preview-box open';
+          prevEl.innerHTML = `<strong>Garmin Preview (${data.step_count} blocks${scheduleDate ? ' • ' + escapeHtml(scheduleDate) : ''}):</strong><ul>${stepsHtml}</ul>`;
+          statusEl.className = 'msg';
+          statusEl.textContent = 'Compiled cleanly — ready to push to Garmin Connect.';
+        } else {
+          statusEl.className = 'msg';
+          statusEl.innerHTML = `<span class="sync-badge-ok">✓ Pushed to Garmin${scheduleDate ? ' (' + escapeHtml(scheduleDate) + ')' : ''}</span>`;
+          if (pushBtn) { pushBtn.disabled = true; pushBtn.textContent = 'Pushed ✓'; }
+        }
+      } catch (err) {
+        statusEl.className = 'msg err';
+        statusEl.textContent = String(err);
+        if (!dryRun && pushBtn) { pushBtn.disabled = false; pushBtn.textContent = 'Push to Garmin'; }
+      }
+    }
 
     function appendChatMsg(role, htmlOrText, isHtml = false) {
       const box = document.getElementById('coach-reply');
@@ -1441,6 +1553,9 @@ INDEX_HTML = """<!DOCTYPE html>
         try { data = JSON.parse(text); } catch (_) { data = { error: text || `HTTP ${res.status}` }; }
         const answer = data.reply || data.error || JSON.stringify(data, null, 2);
         replyEl.innerHTML = renderSafeMarkdown(answer);
+        if (Array.isArray(data.workouts) && data.workouts.length) {
+          renderWorkoutCards(replyEl, data.workouts);
+        }
         if (typeof data.daily_chat_limit === 'number') {
           updateQuotaBadge(data.daily_chat_limit, data.daily_chat_used, data.used_byok);
         }
@@ -1563,6 +1678,35 @@ INDEX_HTML = """<!DOCTYPE html>
 </body>
 </html>
 """
+
+
+_WORKOUT_BLOCK_RE = re.compile(r"```garmin-workout\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
+
+
+def _extract_workout_specs(reply_text: str) -> tuple[str, list[dict[str, Any]]]:
+    """Extract and validate any ```garmin-workout JSON blocks from a coach reply."""
+    workouts: list[dict[str, Any]] = []
+
+    def _replace(match: re.Match[str]) -> str:
+        raw_json = match.group(1)
+        try:
+            parsed = json.loads(raw_json)
+            if not isinstance(parsed, dict):
+                return match.group(0)
+            schedule_date = parsed.pop("schedule_date", None)
+            spec = WorkoutSpec.model_validate(parsed)
+            workouts.append(
+                {
+                    "workout": spec.model_dump(mode="json"),
+                    "schedule_date": str(schedule_date) if schedule_date else None,
+                }
+            )
+            return ""
+        except Exception:
+            return match.group(0)
+
+    cleaned = _WORKOUT_BLOCK_RE.sub(_replace, reply_text).strip()
+    return cleaned or reply_text, workouts
 
 
 def create_web_app(
@@ -2332,7 +2476,8 @@ def create_web_app(
             except Exception:
                 pass
         remaining = max(0, settings.daily_chat_limit - used) if (settings.daily_chat_limit > 0 and not byok_key) else None
-        reply = getattr(response, "text", str(response))
+        raw_reply = getattr(response, "text", str(response))
+        reply, extracted_workouts = _extract_workout_specs(raw_reply)
         return JSONResponse(
             {
                 "model": used_model,
@@ -2342,6 +2487,57 @@ def create_web_app(
                 "daily_chat_used": used,
                 "daily_chat_remaining": remaining,
                 "reply": reply,
+                "workouts": extracted_workouts,
+            }
+        )
+
+    async def push_workout_endpoint(request: Request) -> JSONResponse:
+        """Preview (dry_run=True) or push & schedule a structured WorkoutSpec to Garmin Connect."""
+        user_id = await _resolve_user_id(request)
+        conn = _connector_for_user(user_id)
+        body = await request.json()
+        raw_workout = body.get("workout")
+        schedule_date = body.get("schedule_date") or None
+        dry_run = bool(body.get("dry_run", True))
+        if not isinstance(raw_workout, dict):
+            return JSONResponse({"error": "workout object is required"}, status_code=400)
+        try:
+            spec = WorkoutSpec.model_validate(raw_workout)
+        except Exception as exc:
+            return JSONResponse({"error": f"Invalid workout spec: {exc}"}, status_code=400)
+
+        try:
+            result = conn.create_workout(spec, schedule_date=schedule_date, dry_run=dry_run)
+        except Exception as exc:
+            if not dry_run and not conn.web_client.is_authenticated:
+                return JSONResponse(
+                    {
+                        "error": (
+                            "Sign in to Garmin Web/SSO in Account & Setup (Section 6) "
+                            "to push workouts directly to your Garmin Connect Calendar."
+                        )
+                    },
+                    status_code=400,
+                )
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+        if dry_run:
+            return JSONResponse(
+                {
+                    "status": "preview",
+                    "workout_name": spec.name,
+                    "schedule_date": schedule_date,
+                    "step_count": len(spec.steps),
+                    "compiled": result.get("payload"),
+                }
+            )
+        return JSONResponse(
+            {
+                "status": "pushed",
+                "workout_name": spec.name,
+                "workout_id": result.get("workout_id"),
+                "schedule_date": schedule_date,
+                "scheduled": result.get("scheduled"),
             }
         )
 
@@ -2377,6 +2573,7 @@ def create_web_app(
         Route("/api/watch/briefing", watch_briefing_endpoint, methods=["GET"]),
         Route("/api/watch/rpe", watch_rpe_endpoint, methods=["POST"]),
         Route("/api/watch/checkin", watch_checkin_endpoint, methods=["POST"]),
+        Route("/api/workouts/push", push_workout_endpoint, methods=["POST"]),
         Route("/api/coach", coach_endpoint, methods=["POST"]),
     ]
     from starlette.middleware.base import BaseHTTPMiddleware
