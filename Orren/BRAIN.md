@@ -6,13 +6,14 @@ Read this file FIRST in every fresh session working on **Cryptid Running's Coach
 - **Product:** Cryptid Running's Coach: Orren (*"Everyone can be their own legend."*) — a minimalist, science-based, $0-hosted Garmin Connect ↔ Gemini running coach & MCP server.
 - **Philosophy:** KISS (*Keep It Simple, Stupid*) and *"a place for everything and everything in its place."* Deeper physiological insights (runs + sleep/stress/HRV) in quick, succinct replies. Flavor/humor (Valtay worm pixel logo, Death Clock, 0–11 Tone Dial) sets the mood without diluting factual rigor.
 - **Auth & Sharing Target (Alpha):** Auth0 Free Tier (`--auth-mode auth0`) + Render Free + Supabase Free + configurable `DAILY_CHAT_LIMIT=0` (unlimited for Alpha friends, plus optional BYOK / Gemini Connected Apps `/mcp`).
+- **Active Packs:** `web-app` (`Global Tools/packs/web-app/`)
 
 ## 2. File Map (Load Just-In-Time)
 - Process: `Orren/PLAYBOOK.md`
 - Reusable Assets: `Orren/toolbox/INDEX.md` and `Global Tools/INDEX.md`
 - Verification Gate: `Orren/PROOF.md`
-- Proactive Trajectory & Proposals: `Orren/SUGGESTIONS.md` (via `Global Tools/skills/0-strategy/proactive-advisor.md`)
-- Pre-Flight Ambition Rewriter: `Global Tools/skills/0-strategy/ambition-rewriter.md`
+- Proactive Trajectory & Proposals: `Orren/SUGGESTIONS.md` (via `Global Tools/core/0-strategy/proactive-advisor.md`)
+- Pre-Flight Ambition Rewriter: `Global Tools/core/0-strategy/ambition-rewriter.md`
 - Core Code: `src/garmin_gemini_mcp/` (`web_app.py`, `skills.py`, `cloud_app.py`, `connector.py`, `personal_api.py`, `web_client.py`, `user_store.py`, `oauth.py`, `server.py`, `analytics.py`)
 - DB Migration: `supabase/migrations/001_user_credentials.sql`
 

@@ -26,12 +26,16 @@ That script does **two** things automatically:
 ```text
 Global Tools/
 ├── MASTER-INDEX.md           # Single front door (read first)
+├── new-project.ps1           # 1-command scaffolder (-Name, -Packs)
+├── doctor.ps1                # Outside Judge linter (links, core purity, BRAIN.md budget)
 ├── install-global.ps1        # Installs to Documents\Global Tools + ~/.gemini/config/skills/global-tools
 ├── AI-DELEGATION-LOOP-PROMPT.md
-├── skills/
-│   ├── 0-strategy/           # Ambition Rewriter & Proactive Advisor (Pre-Flight & Trajectory)
-│   ├── 1-loop/               # Playbook, Toolbox, Proof Gate, Brain Memory
-│   ├── 2-standards/          # Token Efficiency, OSS-First, KISS UI, Free Alpha Deploy
-│   └── 3-maintain/           # Prompt & Framework Audit (/doctor)
+├── core/                     # 100% universal across any project (zero stack lock-in)
+│   ├── 0-strategy/           # ambition-rewriter, proactive-advisor
+│   ├── 1-loop/               # playbook-interview, toolbox-builder, proof-gate, brain-memory
+│   ├── 2-principles/         # token-efficiency, reuse-first-audit
+│   └── 3-maintain/           # prompt-audit
+├── packs/                    # Opt-in domain packs (loaded only when listed in Active Packs)
+│   └── web-app/              # kiss-ui-design, free-alpha-deploy
 └── templates/                # Drop-in starters for AMBITION-BRIEF, SUGGESTIONS, BRAIN, PLAYBOOK, PROOF, etc.
 ```

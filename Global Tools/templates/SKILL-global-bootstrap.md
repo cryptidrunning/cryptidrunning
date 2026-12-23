@@ -8,10 +8,10 @@ description: Master reusable project structure, AI Delegation Loop (Playbook, To
 Whenever starting a new project or running a repeatable workflow on this machine:
 
 1. Read `C:\Users\Chris\Documents\Global Tools\MASTER-INDEX.md` first (do NOT read every skill file upfront—load only the 1–2 files relevant to the current phase).
-2. Follow the lifecycle: **Phase 0 Strategy** (`0-strategy/proactive-advisor.md`, `0-strategy/ambition-rewriter.md`) → **Phase 1 Core Loop** (`Playbook → Toolbox → Proof → Brain` in `skills/1-loop/`) → **Phase 2 Standards** (`skills/2-standards/`) → **Phase 3 Maintain** (`skills/3-maintain/`).
+2. Follow the layered architecture: **Universal `core/`** (`0-strategy/`, `1-loop/`, `2-principles/`, `3-maintain/`) + **Opt-In `packs/`** (loaded ONLY when listed under `Active Packs` in `[Project]/BRAIN.md`).
 3. Enforce core global defaults unless the user overrides them:
-   - **Combined Ambition Pre-Flight** on major new features/projects (`skills/0-strategy/ambition-rewriter.md`)
-   - **$0 free-tier tools & GitHub OSS check** before building from scratch (`skills/2-standards/oss-first-audit.md`)
-   - **KISS / minimalist UI** ("a place for everything and everything in its place") (`skills/2-standards/kiss-ui-design.md`)
-   - **Token discipline** (fresh chats, progressive disclosure, Code Mode, reusable scripts) (`skills/2-standards/token-efficiency.md`)
-   - **Objective Proof Gate + >2-failure circuit breaker** before handing over finished work (`skills/1-loop/proof-gate.md`)
+   - **Combined Ambition Pre-Flight** on major new features/projects (`core/0-strategy/ambition-rewriter.md`)
+   - **Reuse-First & $0 free-tier check** before building from scratch (`core/2-principles/reuse-first-audit.md`)
+   - **Token discipline** (fresh chats, progressive disclosure, Code Mode, reusable scripts) (`core/2-principles/token-efficiency.md`)
+   - **Objective Proof Gate + >2-failure circuit breaker** before handing over finished work (`core/1-loop/proof-gate.md`)
+   - **Run `doctor.ps1`** after modifying `Global Tools` or `BRAIN.md` to verify links, core purity, and line budgets.

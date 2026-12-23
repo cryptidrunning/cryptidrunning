@@ -5,6 +5,7 @@ Read this file FIRST in every fresh session working on **[PROJECT_NAME]**. Keep 
 ## 1. Mission & Identity
 - **Product:** [1-line description + tagline]
 - **Target User & Tone:** [Who uses it and exact communication style]
+- **Active Packs:** `[ACTIVE_PACKS]` *(opt-in packs from `Global Tools/packs/`)*
 - **Stack / Cost Tier:** [$0 free-tier stack or approved budget]
 
 ## 2. File Map (Progressive Disclosure)
