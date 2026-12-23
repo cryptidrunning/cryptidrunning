@@ -37,8 +37,10 @@ def test_workout_library_ui_and_crud(tmp_path):
     client = TestClient(app)
 
     html = client.get("/").text
-    assert "<summary>Running Tools</summary>" in html
-    assert "<summary>Workout Library</summary>" in html
+    assert "<summary>Calculators &amp; Guides</summary>" in html
+    assert "<summary>Workouts</summary>" in html
+    assert 'name="orren-tools"' in html
+    assert '<output id="wl-ed-total"' in html
     assert 'id="workout-editor-dialog"' in html
     assert 'id="wl-filter-source"' in html
     assert 'id="wl-filter-type"' in html

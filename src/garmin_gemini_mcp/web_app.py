@@ -857,6 +857,146 @@ INDEX_HTML = """<!DOCTYPE html>
     .toggle-list label { display: flex; align-items: center; gap: 0.4rem; font-weight: 500; font-size: 0.84rem; cursor: pointer; }
     .toggle-list input { width: auto; }
     details summary { cursor: pointer; font-weight: 600; font-size: 0.88rem; color: var(--text); }
+
+    /* Minimalist Today Console & Modern HTML5 Enhancements */
+    .mono, .stat-val, .wl-badge.duration, #wl-ed-total, .debrief-metrics-inline, .vdot-results, .calc-out {
+      font-variant-numeric: tabular-nums;
+    }
+    .messenger-chips { scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+    .messenger-chips .chip { scroll-snap-align: start; flex-shrink: 0; }
+    .chip-more {
+      border-style: dashed;
+      background: transparent;
+      color: var(--primary);
+    }
+    .tone-badge-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 0.14rem 0.55rem;
+      font-size: 0.72rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tone-badge-btn:hover { border-color: var(--primary); color: var(--primary); }
+
+    /* Popover menus (Status & + Skills) with @starting-style transitions */
+    .status-popover, .skills-popover {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+      padding: 0.85rem;
+      margin: 0;
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      transition: opacity 0.18s ease, transform 0.18s ease, display 0.18s allow-discrete, overlay 0.18s allow-discrete;
+    }
+    .status-popover {
+      position: fixed;
+      inset: 60px 16px auto auto;
+      width: min(290px, calc(100vw - 32px));
+    }
+    .skills-popover {
+      position: fixed;
+      inset: auto 16px 88px auto;
+      width: min(260px, calc(100vw - 32px));
+    }
+    .status-popover:not(:popover-open), .skills-popover:not(:popover-open) {
+      display: none;
+    }
+    @starting-style {
+      .status-popover:popover-open, .skills-popover:popover-open {
+        opacity: 0;
+        transform: translateY(-6px) scale(0.97);
+      }
+    }
+    .status-pop-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.65rem; }
+    .status-pop-actions { display: flex; flex-direction: column; gap: 0.4rem; }
+    .status-pop-actions button, .status-pop-actions a {
+      width: 100%;
+      text-align: center;
+      text-decoration: none;
+    }
+    .skills-pop-list { display: flex; flex-direction: column; gap: 0.4rem; }
+    .skills-pop-list .chip { text-align: left; border-radius: 10px; padding: 0.48rem 0.7rem; }
+
+    /* Smooth <dialog> open/close via @starting-style */
+    dialog.drawer, dialog.wl-editor {
+      opacity: 1;
+      transform: translateX(0);
+      transition: opacity 0.2s ease, transform 0.2s ease, display 0.2s allow-discrete, overlay 0.2s allow-discrete;
+    }
+    @starting-style {
+      dialog.drawer[open] { opacity: 0; transform: translateX(18px); }
+      dialog.wl-editor[open] { opacity: 0; transform: translateY(10px) scale(0.98); }
+    }
+
+    /* 1-Line Debrief Strip */
+    .debrief-card { padding: 0.5rem 0.75rem; border-radius: 12px; margin-bottom: 0.65rem; }
+    .debrief-strip {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      min-width: 0;
+    }
+    .debrief-title {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+      flex: 1;
+      font-size: 0.82rem;
+    }
+    .debrief-strip-actions { display: inline-flex; align-items: center; gap: 0.3rem; flex-shrink: 0; }
+    .debrief-strip-actions button { padding: 0.2rem 0.52rem; font-size: 0.72rem; }
+    .debrief-details { margin-top: 0.5rem; padding-top: 0.45rem; border-top: 1px solid var(--border); }
+    .debrief-details[hidden] { display: none; }
+
+    /* Filter chips + Container Queries for Workout Library */
+    .wl-chip-row {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      gap: 0.35rem;
+      padding-bottom: 0.45rem;
+      margin-bottom: 0.4rem;
+      scrollbar-width: none;
+    }
+    .wl-chip-row::-webkit-scrollbar { display: none; }
+    .wl-chip {
+      border: 1px solid var(--border-strong);
+      background: #fff;
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 0.24rem 0.65rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .wl-chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .wl-grid { container-type: inline-size; }
+    @container (max-width: 420px) {
+      .wl-grid { grid-template-columns: 1fr; }
+    }
+    .cycle-progress-wrap { margin: 0.4rem 0 0.65rem; display: none; align-items: center; gap: 0.55rem; font-size: 0.76rem; color: var(--muted); }
+    .cycle-progress-wrap.visible { display: flex; }
+    progress.cycle-progress {
+      flex: 1;
+      height: 7px;
+      border-radius: 999px;
+      overflow: hidden;
+      accent-color: var(--primary);
+    }
+    .lib-card[open] > summary { color: var(--primary); }
+    .guide-bundle { margin-top: 0.6rem; border-top: 1px solid var(--border); padding-top: 0.55rem; }
+    .guide-item { margin-top: 0.55rem; font-size: 0.83rem; }
+    .guide-item h4 { margin: 0 0 0.25rem; font-size: 0.84rem; color: var(--text); }
+    .guide-item ul { margin: 0; padding-left: 1.15rem; }
   </style>
 </head>
 <body>
@@ -869,13 +1009,23 @@ INDEX_HTML = """<!DOCTYPE html>
       </div>
     </div>
     <div class="header-actions">
-      <span id="garmin-api-check" class="api-check"><span class="status-dot"></span>Garmin</span>
-      <span id="gemini-api-check" class="api-check"><span class="status-dot"></span>Gemini</span>
-      <button type="button" id="status-pill" class="pill clickable" onclick="toggleDrawer(true)"><span class="status-dot"></span>Login</button>
       <span id="auth0-controls" style="display:none; align-items:center; gap:0.4rem;"></span>
-      <button id="setup-btn" class="secondary" onclick="toggleDrawer(true)">Account &amp; Setup</button>
+      <button type="button" id="status-pill" class="pill clickable" popovertarget="status-popover"><span class="status-dot"></span>Status</button>
     </div>
   </header>
+
+  <div id="status-popover" class="status-popover" popover="auto" aria-label="Connections and Account">
+    <div class="status-pop-row">
+      <span id="garmin-api-check" class="api-check"><span class="status-dot"></span>Garmin</span>
+      <span id="gemini-api-check" class="api-check"><span class="status-dot"></span>Gemini</span>
+    </div>
+    <div id="status-pop-account" style="font-size:0.8rem; color:var(--muted); margin-bottom:0.6rem;"></div>
+    <div class="status-pop-actions">
+      <button type="button" id="setup-btn" onclick="openSetupFromPopover()">Account &amp; Setup</button>
+      <a href="/profile" id="status-pop-profile" class="secondary" style="display:none; padding:0.4rem 0.75rem; border:1px solid var(--border-strong); border-radius:9px; font-size:0.82rem; font-weight:600; color:var(--text);">Profile</a>
+      <button type="button" id="status-pop-logout" class="secondary" style="display:none;" onclick="window.location.href='/logout'">Log Out</button>
+    </div>
+  </div>
 
   <main>
     <section id="auth-gate-card" class="auth-gate-card" aria-label="Sign In to Coach Orren">
@@ -893,16 +1043,19 @@ INDEX_HTML = """<!DOCTYPE html>
     </section>
 
     <section id="debrief-card" class="debrief-card" aria-label="Latest Run Debrief">
-      <div class="debrief-head">
-        <span id="debrief-title" class="debrief-title">Latest Run Debrief</span>
+      <div class="debrief-strip">
         <span id="debrief-pill" class="debrief-pill green">GREEN</span>
+        <span id="debrief-title" class="debrief-title">Latest Run Debrief</span>
+        <div class="debrief-strip-actions">
+          <button type="button" class="secondary" id="debrief-expand-btn" aria-expanded="false" aria-controls="debrief-details" onclick="toggleDebriefDetails()">Details</button>
+          <button type="button" onclick="askAboutDebrief()">Ask</button>
+          <button type="button" class="secondary" aria-label="Dismiss debrief" onclick="dismissDebrief()">&times;</button>
+        </div>
       </div>
-      <p id="debrief-metrics" class="debrief-line"></p>
-      <p id="debrief-recovery" class="debrief-line"></p>
-      <p id="debrief-next" class="debrief-line"><strong>Next:</strong> </p>
-      <div class="debrief-actions">
-        <button type="button" onclick="askAboutDebrief()">Ask Orren</button>
-        <button type="button" class="secondary" onclick="dismissDebrief()">Dismiss</button>
+      <div id="debrief-details" class="debrief-details" hidden>
+        <p id="debrief-metrics" class="debrief-line debrief-metrics-inline"></p>
+        <p id="debrief-recovery" class="debrief-line"></p>
+        <p id="debrief-next" class="debrief-line"><strong>Next:</strong> </p>
       </div>
     </section>
 
@@ -910,7 +1063,7 @@ INDEX_HTML = """<!DOCTYPE html>
       <div class="messenger-bar">
         <div class="messenger-title">
           <span class="messenger-name">Coach Orren</span>
-          <span id="active-tone-badge" class="messenger-tone">Garmin/Strava 5/11</span>
+          <button type="button" id="active-tone-badge" class="tone-badge-btn" title="Adjust Coach Tone Dial" onclick="openToneSettings()">Garmin/Strava 5/11</button>
         </div>
         <span id="quota-badge" class="quota-pill unlimited" title="Remaining daily web chat messages">Unlimited</span>
       </div>
@@ -923,13 +1076,20 @@ INDEX_HTML = """<!DOCTYPE html>
       </div>
 
       <div id="skill-chips" class="messenger-chips" aria-label="Coaching skills">
-        <button type="button" class="chip" onclick="selectSkill('intake_form', this)">Intake Form</button>
-        <button type="button" class="chip" onclick="selectSkill('baseline_audit', this)">Baseline Audit</button>
+        <button type="button" class="chip" onclick="selectSkill('weekly_checkin', this)">Check-In</button>
         <button type="button" class="chip" onclick="selectSkill('plan_architect', this)">Build Plan</button>
-        <button type="button" class="chip" onclick="selectSkill('weekly_checkin', this)">Weekly Check-In</button>
-        <button type="button" class="chip" onclick="selectSkill('workout_pusher', this)">Push Next Week</button>
-        <button type="button" class="chip" onclick="selectSkill('trail_ultra', this)">Trail &amp; Ultra</button>
-        <button type="button" class="chip" onclick="selectSkill('adaptive_reschedule', this)">Reschedule Week</button>
+        <button type="button" class="chip" onclick="selectSkill('workout_pusher', this)">Push Week</button>
+        <button type="button" class="chip chip-more" popovertarget="more-skills-popover">+ Skills</button>
+      </div>
+
+      <div id="more-skills-popover" class="skills-popover" popover="auto" aria-label="More coaching skills">
+        <div style="font-size:0.74rem; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em; margin-bottom:0.45rem;">More Skills</div>
+        <div class="skills-pop-list">
+          <button type="button" class="chip" onclick="selectSkill('intake_form', this)">Intake Form</button>
+          <button type="button" class="chip" onclick="selectSkill('baseline_audit', this)">Baseline Audit</button>
+          <button type="button" class="chip" onclick="selectSkill('trail_ultra', this)">Trail &amp; Ultra</button>
+          <button type="button" class="chip" onclick="selectSkill('adaptive_reschedule', this)">Reschedule Week</button>
+        </div>
       </div>
 
       <form class="chat-form" onsubmit="askCoach(event)">
@@ -958,9 +1118,9 @@ INDEX_HTML = """<!DOCTYPE html>
       </details>
     </section>
 
-    <section class="library" aria-label="Setup Races, Running Tools, and Workout Library">
-      <details class="lib-card" id="cycles-card">
-        <summary>Race Cycles &amp; Workout Calendar (A/B/C)</summary>
+    <section class="library" aria-label="Plan and Races, Workouts, and Calculators and Guides">
+      <details class="lib-card" id="cycles-card" name="orren-tools">
+        <summary>Plan &amp; Races (A/B/C)</summary>
         <div class="lib-body">
           <div id="cycle-empty-setup" class="race-setup-card" style="display:none;">
             <h4>Set Up Your Race Schedule</h4>
@@ -1003,6 +1163,11 @@ INDEX_HTML = """<!DOCTYPE html>
               <span id="cycle-prio" class="prio-badge prio-A">A Race</span>
               <span id="cycle-race-meta" style="font-size:0.8rem; color:var(--muted);"></span>
               <button type="button" class="secondary" id="cycle-delete-btn" onclick="deleteSelectedCycle()" style="margin-left:auto; padding:0.25rem 0.6rem; font-size:0.74rem;">Remove</button>
+            </div>
+            <div id="cycle-progress-wrap" class="cycle-progress-wrap">
+              <span id="cycle-progress-lbl">Countdown</span>
+              <progress id="cycle-countdown-bar" class="cycle-progress" max="112" value="0"></progress>
+              <span id="cycle-progress-days" class="mono"></span>
             </div>
             <ul id="block-list" class="block-list"></ul>
             <details style="margin-top:0.8rem;">
@@ -1053,97 +1218,25 @@ INDEX_HTML = """<!DOCTYPE html>
         </div>
       </details>
 
-      <details class="lib-card" id="running-help-card">
-        <summary>Running Tools</summary>
+      <details class="lib-card" id="workout-library-card" name="orren-tools">
+        <summary>Workouts</summary>
         <div class="lib-body">
-          <div class="help-subcard">
-            <details open>
-              <summary style="font-size:0.88rem; color:var(--text);">Race &amp; Training Pace Calculator (VDOT-Style)</summary>
-              <p style="margin:0.4rem 0 0.5rem; font-size:0.83rem;">Enter a recent race result to estimate your VDOT, equivalent race times, and Jack Daniels training paces.</p>
-              <div class="calc-row">
-                <select id="vdot-dist" onchange="calcVdot()">
-                  <option value="1609.344">Mile</option>
-                  <option value="5000" selected>5K</option>
-                  <option value="10000">10K</option>
-                  <option value="21097.5">Half Marathon</option>
-                  <option value="42195">Marathon</option>
-                </select>
-                <input id="vdot-time" type="text" value="18:30" placeholder="HH:MM:SS or MM:SS" style="width:130px;" class="mono" oninput="calcVdot()" />
-                <button type="button" onclick="calcVdot()">Calculate</button>
-              </div>
-              <div id="vdot-out" class="vdot-results"></div>
-            </details>
+          <div class="wl-chip-row" role="group" aria-label="Filter workouts by type">
+            <button type="button" class="wl-chip active" data-wl-type="all" onclick="setWlTypeChip('all', this)">All</button>
+            <button type="button" class="wl-chip" data-wl-source="personal" onclick="toggleWlPersonalChip(this)">My Workouts</button>
+            <button type="button" class="wl-chip" data-wl-type="threshold" onclick="setWlTypeChip('threshold', this)">Threshold</button>
+            <button type="button" class="wl-chip" data-wl-type="speed" onclick="setWlTypeChip('speed', this)">Speed</button>
+            <button type="button" class="wl-chip" data-wl-type="recovery" onclick="setWlTypeChip('recovery', this)">Easy</button>
+            <button type="button" class="wl-chip" data-wl-type="heart_rate" onclick="setWlTypeChip('heart_rate', this)">Zone 2</button>
+            <button type="button" class="wl-chip" data-wl-type="progression" onclick="setWlTypeChip('progression', this)">Steady</button>
           </div>
-
-          <div class="help-subcard">
-            <details>
-              <summary style="font-size:0.88rem; color:var(--text);">Training Structure by Distance (5K, Marathon, Trail &amp; Ultra)</summary>
-              <ul>
-                <li><strong>80/20 Aerobic Foundation:</strong> Most miles easy &amp; conversational (Zone 1–2) to build mitochondria and durability without burnout.</li>
-                <li><strong>Sub-Threshold (Norwegian Style):</strong> 1–2 controlled sessions/week just below lactate threshold (e.g., 3–5 &times; 6–10 min) for high aerobic yield at low recovery cost.</li>
-                <li><strong>5K / 10K:</strong> Add short VO2 max reps (3–4 min) and light strides/hill sprints for economy and speed.</li>
-                <li><strong>Half &amp; Marathon:</strong> Progress to race-pace blocks inside long runs (e.g., 2 &times; 6 mi MP) and protect a clean 12–14 day taper.</li>
-                <li><strong>Trail &amp; Ultra:</strong> Pace by HR/effort and time-on-feet; build weekly vertical gain and occasional back-to-back weekend long runs.</li>
-              </ul>
-            </details>
-          </div>
-
-          <div class="help-subcard">
-            <details>
-              <summary style="font-size:0.88rem; color:var(--text);">Strength &amp; Conditioning for Busy Runners</summary>
-              <ul>
-                <li><strong>2 &times; 20–30 min/week</strong> after hard run days (keep easy days easy).</li>
-                <li><strong>Heavy Durability (3&times;5–6 reps):</strong> Trap-bar deadlift, Bulgarian split squat, heavy calf/soleus raises (seated + standing).</li>
-                <li><strong>Elasticity &amp; Pop:</strong> 4–6 &times; 15s hill sprints or flat strides twice weekly, plus light pogo hops/single-leg balance.</li>
-              </ul>
-            </details>
-          </div>
-
-          <div class="help-subcard">
-            <details>
-              <summary style="font-size:0.88rem; color:var(--text);">Daily Nutrition &amp; Race Fueling (Per-Hour Calculator)</summary>
-              <p style="margin:0.4rem 0 0;">Fuel the work: eat carbs before quality sessions, aim for ~1.6–2.0 g/kg/day protein for recovery, and practice gut training on long runs.</p>
-              <div class="calc-row">
-                <input id="calc-wt" type="number" value="160" min="80" max="300" style="width:90px;" oninput="calcFuel()" />
-                <select id="calc-unit" onchange="calcFuel()">
-                  <option value="lb" selected>lb</option>
-                  <option value="kg">kg</option>
-                </select>
-                <select id="calc-int" onchange="calcFuel()">
-                  <option value="easy">Easy / Trail (&lt;90 min)</option>
-                  <option value="long" selected>Long Run / Marathon Pace</option>
-                  <option value="race">Hard Race / Ultra (&gt;2.5 hr)</option>
-                </select>
-              </div>
-              <div id="calc-out" class="calc-out mono"></div>
-            </details>
-          </div>
-
-          <div class="help-subcard">
-            <details>
-              <summary style="font-size:0.88rem; color:var(--text);">Evidence-Based Supplements (What Actually Works)</summary>
-              <ul>
-                <li><strong>Caffeine (3–6 mg/kg, 45–60 min pre-race):</strong> Proven to lower perceived effort and boost endurance performance.</li>
-                <li><strong>Electrolytes / Sodium (500–1,000 mg/hr in heat):</strong> Supports fluid retention and cramp prevention on long/hot efforts.</li>
-                <li><strong>Dietary Nitrates / Beetroot (300–500 mg, 2–3 hr pre-race):</strong> Modest oxygen-cost improvement for 5K–half marathon efforts.</li>
-                <li><strong>Creatine Monohydrate (3–5 g/day):</strong> Supports strength, repeat-sprint power, and recovery (note minor water-weight gain).</li>
-                <li><strong>Iron &amp; Vitamin D:</strong> Only supplement if blood work (ferritin / 25-OH-D) shows a deficiency.</li>
-              </ul>
-            </details>
-          </div>
-        </div>
-      </details>
-
-      <details class="lib-card" id="workout-library-card">
-        <summary>Workout Library</summary>
-        <div class="lib-body">
           <div class="wl-controls">
-            <select id="wl-filter-source" aria-label="Filter by source" onchange="renderWorkoutLibrary()">
+            <select id="wl-filter-source" aria-label="Filter by source" onchange="renderWorkoutLibrary()" hidden>
               <option value="all">All Sources</option>
               <option value="standard">Standard Templates</option>
               <option value="personal">My Workouts</option>
             </select>
-            <select id="wl-filter-type" aria-label="Filter by workout type" onchange="renderWorkoutLibrary()">
+            <select id="wl-filter-type" aria-label="Filter by workout type" onchange="renderWorkoutLibrary()" hidden>
               <option value="all">All Types</option>
               <option value="threshold">Threshold</option>
               <option value="speed">Speed / Intervals</option>
@@ -1167,6 +1260,77 @@ INDEX_HTML = """<!DOCTYPE html>
           </div>
           <p id="wl-scale-hint" class="wl-scale-hint">Pre-loaded with 15 standard templates (3 per type: 30 / 45 / 60 min). Quick-edit any template to save your own copy.</p>
           <div id="wl-list" class="wl-grid"></div>
+        </div>
+      </details>
+
+      <details class="lib-card" id="running-help-card" name="orren-tools">
+        <summary>Calculators &amp; Guides</summary>
+        <div class="lib-body">
+          <div class="help-subcard">
+            <h4 style="margin:0 0 0.25rem; font-size:0.9rem;">Race &amp; Training Pace Calculator (VDOT-Style)</h4>
+            <p style="margin:0 0 0.5rem; font-size:0.82rem;">Enter a recent race result for equivalent race times and training paces.</p>
+            <div class="calc-row">
+              <select id="vdot-dist" aria-label="Race distance" onchange="calcVdot()">
+                <option value="1609.344">Mile</option>
+                <option value="5000" selected>5K</option>
+                <option value="10000">10K</option>
+                <option value="21097.5">Half Marathon</option>
+                <option value="42195">Marathon</option>
+              </select>
+              <input id="vdot-time" type="text" inputmode="numeric" value="18:30" placeholder="HH:MM:SS or MM:SS" style="width:130px;" class="mono" oninput="calcVdot()" />
+              <button type="button" onclick="calcVdot()">Calculate</button>
+            </div>
+            <output id="vdot-out" for="vdot-dist vdot-time" class="vdot-results" style="display:block;"></output>
+          </div>
+
+          <div class="help-subcard">
+            <h4 style="margin:0 0 0.25rem; font-size:0.9rem;">Daily Nutrition &amp; Race Fueling (Per-Hour)</h4>
+            <p style="margin:0 0 0.45rem; font-size:0.82rem;">Carbs before quality sessions, ~1.6–2.0 g/kg/day protein, gut-train long runs.</p>
+            <div class="calc-row">
+              <input id="calc-wt" type="number" inputmode="decimal" value="160" min="80" max="300" style="width:90px;" aria-label="Body weight" oninput="calcFuel()" />
+              <select id="calc-unit" aria-label="Weight unit" onchange="calcFuel()">
+                <option value="lb" selected>lb</option>
+                <option value="kg">kg</option>
+              </select>
+              <select id="calc-int" aria-label="Session intensity" onchange="calcFuel()">
+                <option value="easy">Easy / Trail (&lt;90 min)</option>
+                <option value="long" selected>Long Run / Marathon Pace</option>
+                <option value="race">Hard Race / Ultra (&gt;2.5 hr)</option>
+              </select>
+            </div>
+            <output id="calc-out" for="calc-wt calc-unit calc-int" class="calc-out mono" style="display:block;"></output>
+          </div>
+
+          <details class="guide-bundle">
+            <summary style="font-size:0.86rem; color:var(--primary);">Training, Strength &amp; Supplement Guides</summary>
+            <div class="guide-item">
+              <h4>Training Structure by Distance</h4>
+              <ul>
+                <li><strong>80/20 Aerobic Foundation:</strong> Most miles easy &amp; conversational (Zone 1–2).</li>
+                <li><strong>Sub-Threshold (Norwegian Style):</strong> 1–2 controlled sessions/week (3–5 &times; 6–10 min) just below threshold.</li>
+                <li><strong>5K / 10K:</strong> Short VO2 max reps (3–4 min) and light strides/hill sprints.</li>
+                <li><strong>Half &amp; Marathon:</strong> Race-pace blocks inside long runs + 12–14 day taper.</li>
+                <li><strong>Trail &amp; Ultra:</strong> Effort/HR pacing, weekly vert, occasional back-to-back long runs.</li>
+              </ul>
+            </div>
+            <div class="guide-item">
+              <h4>Strength &amp; Conditioning (2 &times; 20–30 min/wk)</h4>
+              <ul>
+                <li><strong>Heavy Durability (3&times;5–6):</strong> Trap-bar deadlift, Bulgarian split squat, calf/soleus raises.</li>
+                <li><strong>Elasticity &amp; Pop:</strong> 4–6 &times; 15s hill sprints or flat strides twice weekly.</li>
+              </ul>
+            </div>
+            <div class="guide-item">
+              <h4>Evidence-Based Supplements</h4>
+              <ul>
+                <li><strong>Caffeine (3–6 mg/kg, 45–60 min pre-race):</strong> Lowers RPE and boosts endurance.</li>
+                <li><strong>Sodium (500–1,000 mg/hr in heat):</strong> Supports fluid retention on long/hot runs.</li>
+                <li><strong>Nitrates / Beetroot (300–500 mg, 2–3 hr pre-race):</strong> Modest O2-cost gain for 5K–HM.</li>
+                <li><strong>Creatine (3–5 g/day):</strong> Strength &amp; repeat-sprint power (minor water weight).</li>
+                <li><strong>Iron &amp; Vitamin D:</strong> Supplement only if labs show deficiency.</li>
+              </ul>
+            </div>
+          </details>
         </div>
       </details>
     </section>
@@ -1257,7 +1421,7 @@ INDEX_HTML = """<!DOCTYPE html>
       <textarea id="wl-ed-notes" rows="2" placeholder="Pacing cues, terrain, fueling, or reminders..."></textarea>
     </div>
     <div style="display:flex; justify-content:space-between; align-items:center; gap:0.6rem; flex-wrap:wrap; margin-top:0.75rem;">
-      <span id="wl-ed-total" class="mono" style="font-size:0.86rem; font-weight:700; color:var(--ok-text);">Total: 0 min</span>
+      <output id="wl-ed-total" class="mono" style="font-size:0.86rem; font-weight:700; color:var(--ok-text);">Total: 0 min</output>
       <div style="display:flex; gap:0.45rem;">
         <button type="button" class="secondary" onclick="closeWorkoutEditor()">Cancel</button>
         <button type="button" onclick="saveWorkoutFromEditor()">Save as New Workout</button>
@@ -1275,9 +1439,9 @@ INDEX_HTML = """<!DOCTYPE html>
     <div id="auth0-account-section" class="section" style="display:none;"></div>
 
     <div class="section">
-      <h3>1. Garmin Personal API Key (Recommended)</h3>
+      <h3>1. Garmin Connection</h3>
       <div class="field">
-        <label for="api-key">Personal API Key</label>
+        <label for="api-key">Personal API Key (Recommended)</label>
         <span class="help">Read-only and revocable anytime—no Garmin password needed. Generate one at <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener noreferrer" style="color:var(--primary); font-weight:600; text-decoration:underline;">connect.garmin.com/app/settings/personalApiToken</a>.</span>
         <input id="api-key" type="password" placeholder="GCDC_..." />
       </div>
@@ -1288,6 +1452,33 @@ INDEX_HTML = """<!DOCTYPE html>
       </div>
       <button onclick="saveApiKey()">Save API Key</button>
       <div id="api-key-status" class="msg"></div>
+      <details style="margin-top:0.85rem;">
+        <summary style="font-size:0.83rem; color:var(--muted);">Optional: Garmin Web/SSO Login (Workouts &amp; Calendar)</summary>
+        <p class="help" style="margin:0.5rem 0 0.85rem;">
+          Only needed if you want to schedule structured workouts or read Training Readiness/Calendar.
+          Your password is used once to obtain a session token and is never stored.
+        </p>
+        <div class="field">
+          <label for="email">Garmin Account Email</label>
+          <span class="help">The email address you use to sign in to connect.garmin.com.</span>
+          <input id="email" type="email" placeholder="you@example.com" />
+        </div>
+        <div class="field">
+          <label for="password">Garmin Account Password</label>
+          <span class="help">Used only for this sign-in handshake.</span>
+          <input id="password" type="password" placeholder="••••••••" />
+        </div>
+        <button onclick="login()">Sign In to Garmin</button>
+        <div id="mfa-box" class="field" style="display:none; margin-top:0.85rem;">
+          <label for="mfa">Two-Factor (MFA) Code</label>
+          <span class="help">Enter the 6-digit code sent by Garmin.</span>
+          <div class="mcp-row">
+            <input id="mfa" type="text" inputmode="numeric" placeholder="123456" />
+            <button onclick="submitMfa()">Verify</button>
+          </div>
+        </div>
+        <div id="auth-status" class="msg"></div>
+      </details>
     </div>
 
     <div class="section">
@@ -1361,39 +1552,9 @@ INDEX_HTML = """<!DOCTYPE html>
       </div>
     </div>
 
-    <div class="section">
-      <details>
-        <summary>6. Optional: Garmin Web/SSO Login (Workouts &amp; Calendar)</summary>
-        <p class="help" style="margin:0.5rem 0 0.85rem;">
-          Only needed if you want to schedule structured workouts or read Training Readiness/Calendar.
-          Your password is used once to obtain a session token and is never stored.
-        </p>
-        <div class="field">
-          <label for="email">Garmin Account Email</label>
-          <span class="help">The email address you use to sign in to connect.garmin.com.</span>
-          <input id="email" type="email" placeholder="you@example.com" />
-        </div>
-        <div class="field">
-          <label for="password">Garmin Account Password</label>
-          <span class="help">Used only for this sign-in handshake.</span>
-          <input id="password" type="password" placeholder="••••••••" />
-        </div>
-        <button onclick="login()">Sign In to Garmin</button>
-        <div id="mfa-box" class="field" style="display:none; margin-top:0.85rem;">
-          <label for="mfa">Two-Factor (MFA) Code</label>
-          <span class="help">Enter the 6-digit code sent by Garmin.</span>
-          <div class="mcp-row">
-            <input id="mfa" type="text" placeholder="123456" />
-            <button onclick="submitMfa()">Verify</button>
-          </div>
-        </div>
-        <div id="auth-status" class="msg"></div>
-      </details>
-    </div>
-
     <div class="section" id="owner-telemetry-section" style="display:none;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
-        <h3 style="margin:0;">7. Owner Telemetry (7-Day, Zero PII)</h3>
+        <h3 style="margin:0;">6. Owner Telemetry (7-Day, Zero PII)</h3>
         <button type="button" class="secondary" style="padding:0.25rem 0.6rem; font-size:0.74rem;" onclick="loadOwnerTelemetry()">Refresh</button>
       </div>
       <span class="help" style="display:block; margin-top:0.25rem;">Aggregated counts only — no emails, user IDs, or raw prompts.</span>
@@ -1463,6 +1624,10 @@ INDEX_HTML = """<!DOCTYPE html>
     }
 
     function selectSkill(skillId, btn) {
+      const pop = document.getElementById('more-skills-popover');
+      if (pop && typeof pop.hidePopover === 'function' && pop.matches(':popover-open')) {
+        pop.hidePopover();
+      }
       if (activeSkillId === skillId) {
         activeSkillId = null;
         btn.classList.remove('active');
@@ -1474,6 +1639,59 @@ INDEX_HTML = """<!DOCTYPE html>
       const input = document.getElementById('prompt');
       if (!input.value.trim()) input.value = skillSamplePrompts[skillId] || '';
       input.focus();
+    }
+
+    function openSetupFromPopover() {
+      const pop = document.getElementById('status-popover');
+      if (pop && typeof pop.hidePopover === 'function' && pop.matches(':popover-open')) pop.hidePopover();
+      toggleDrawer(true);
+    }
+
+    function openToneSettings() {
+      toggleDrawer(true);
+      const slider = document.getElementById('tone-slider');
+      if (slider) slider.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    function toggleDebriefDetails() {
+      const details = document.getElementById('debrief-details');
+      const btn = document.getElementById('debrief-expand-btn');
+      if (!details || !btn) return;
+      const isHidden = details.hasAttribute('hidden');
+      if (isHidden) {
+        details.removeAttribute('hidden');
+        btn.setAttribute('aria-expanded', 'true');
+        btn.textContent = 'Hide';
+      } else {
+        details.setAttribute('hidden', '');
+        btn.setAttribute('aria-expanded', 'false');
+        btn.textContent = 'Details';
+      }
+    }
+
+    function runWithViewTransition(fn) {
+      if (typeof document.startViewTransition === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        document.startViewTransition(fn);
+      } else {
+        fn();
+      }
+    }
+
+    function setWlTypeChip(typeVal, btn) {
+      document.querySelectorAll('.wl-chip[data-wl-type]').forEach(c => c.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      const typeSel = document.getElementById('wl-filter-type');
+      if (typeSel) typeSel.value = typeVal;
+      runWithViewTransition(renderWorkoutLibrary);
+    }
+
+    function toggleWlPersonalChip(btn) {
+      const srcSel = document.getElementById('wl-filter-source');
+      if (!srcSel || !btn) return;
+      const active = srcSel.value === 'personal';
+      srcSel.value = active ? 'all' : 'personal';
+      btn.classList.toggle('active', !active);
+      runWithViewTransition(renderWorkoutLibrary);
     }
 
     async function saveProfile() {
@@ -1595,22 +1813,30 @@ INDEX_HTML = """<!DOCTYPE html>
         return;
       }
 
+      const auth0PopAccount = document.getElementById('status-pop-account');
+      const auth0PopProfile = document.getElementById('status-pop-profile');
+      const auth0PopLogout = document.getElementById('status-pop-logout');
       if (d.auth0_web_login_enabled && d.auth0_authenticated && d.auth0_user) {
         const u = d.auth0_user;
         const label = u.name || u.email || u.nickname || 'Account';
-        const avatar = (u.picture && (u.picture.startsWith('https://') || u.picture.startsWith('http://')))
-          ? `<img src="${escapeHtml(u.picture)}" alt="" style="width:18px;height:18px;border-radius:50%;object-fit:cover;" />`
-          : '';
         if (auth0Ctrl) {
-          auth0Ctrl.style.display = 'inline-flex';
-          auth0Ctrl.innerHTML = `<a href="/profile" class="api-check ok" style="text-decoration:none; gap:0.35rem;" title="View profile">${avatar}<span>${escapeHtml(label)}</span></a><button type="button" class="secondary" style="padding:0.28rem 0.65rem; font-size:0.75rem;" onclick="window.location.href='/logout'">Log Out</button>`;
+          auth0Ctrl.style.display = 'none';
+          auth0Ctrl.replaceChildren();
         }
+        if (auth0PopAccount) {
+          auth0PopAccount.textContent = u.email ? `${label} · ${u.email}` : label;
+        }
+        if (auth0PopProfile) auth0PopProfile.style.display = 'block';
+        if (auth0PopLogout) auth0PopLogout.style.display = 'block';
         if (auth0Sec) {
           auth0Sec.style.display = 'block';
           auth0Sec.innerHTML = `<h3>Account (Signed In)</h3><div style="font-size:0.86rem; color:var(--text); margin-bottom:0.6rem;"><strong>${escapeHtml(label)}</strong>${u.email ? ' &bull; ' + escapeHtml(u.email) : ''}</div><div style="display:flex; gap:0.5rem;"><a href="/profile" class="secondary" style="text-decoration:none; display:inline-block; padding:0.42rem 0.85rem; border:1px solid var(--border-strong); border-radius:9px; font-size:0.84rem; font-weight:600; color:var(--text);">Profile</a><button type="button" class="secondary" onclick="window.location.href='/logout'">Log Out</button></div>`;
         }
       } else {
         if (auth0Ctrl) { auth0Ctrl.style.display = 'none'; auth0Ctrl.replaceChildren(); }
+        if (auth0PopAccount) auth0PopAccount.textContent = '';
+        if (auth0PopProfile) auth0PopProfile.style.display = 'none';
+        if (auth0PopLogout) auth0PopLogout.style.display = 'none';
         if (auth0Sec) { auth0Sec.style.display = 'none'; auth0Sec.replaceChildren(); }
       }
 
@@ -2263,6 +2489,29 @@ INDEX_HTML = """<!DOCTYPE html>
         metaParts.push(`<a href="${escapeHtml(c.website_url)}" target="_blank" rel="noopener noreferrer" style="color:var(--primary); text-decoration:underline;">Website</a>`);
       }
       document.getElementById('cycle-race-meta').innerHTML = metaParts.join(' &bull; ');
+
+      const progWrap = document.getElementById('cycle-progress-wrap');
+      const progBar = document.getElementById('cycle-countdown-bar');
+      const progDays = document.getElementById('cycle-progress-days');
+      if (progWrap && progBar && progDays) {
+        if (c.race_date) {
+          const target = new Date(c.race_date + 'T00:00:00');
+          const now = new Date();
+          now.setHours(0, 0, 0, 0);
+          const diff = Math.round((target - now) / 86400000);
+          const blockDays = 112;
+          if (!Number.isNaN(diff) && diff >= 0) {
+            progWrap.classList.add('visible');
+            progBar.max = blockDays;
+            progBar.value = Math.max(0, Math.min(blockDays, blockDays - diff));
+            progDays.textContent = diff === 0 ? 'Race day!' : `${diff}d left`;
+          } else {
+            progWrap.classList.remove('visible');
+          }
+        } else {
+          progWrap.classList.remove('visible');
+        }
+      }
 
       const blockList = document.getElementById('block-list');
       blockList.replaceChildren();

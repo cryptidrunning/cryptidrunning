@@ -3,9 +3,9 @@
 Every check requires verifiable outside evidence (command exit code, HTTP status, exact count, file path, or response excerpt). Zero vague words.
 
 ## Checks
-1. `[ ]` **Toolbox Reuse:** Checked `Orren/toolbox/INDEX.md` and `Global Tools/INDEX.md` before creating any new script/template (cite reused files or explain why none matched).
+1. `[ ]` **Toolbox Reuse:** Checked `Orren/toolbox/INDEX.md` and `C:\Users\Chris\Documents\Global Tools\MASTER-INDEX.md` before creating any new script/template (cite reused files or explain why none matched).
 2. `[ ]` **GitHub OSS Check:** Documented whether an existing open-source GitHub tool/library fits before writing custom logic (for non-trivial features).
-3. `[ ]` **KISS Placement:** Every new setting sits in **Account & Setup**, and every non-chat section sits inside a collapsed `<details>` card or quick-skill chip—zero new top-level tabs on the landing page.
+3. `[ ]` **KISS & HTML5 Placement:** Every infrequent setting sits in **Account & Setup**, header holds 1 unified Status/Account popover trigger, Debrief stays a 1-line strip, Chat shows 3 core chips + `+ Skills` popover, and secondary tools sit in 3 exclusive `<details name="orren-tools">` cards.
 4. `[ ]` **Unit Tests Pass:** `.\.venv\Scripts\pytest.exe -v` exits with code `0` using `tmp_path` isolation (never reading `data/users.db`). Evidence: exact `X passed` output.
 5. `[ ]` **Live Health Check:** `GET /api/health` returns HTTP `200` with `status: "ok"`, `garmin_api_ok: true`, and `gemini_api_ok: true`.
 6. `[ ]` **Live Chat & Garmin Data Check:** `POST /api/coach` responds in `<15s` with HTTP `200`, citing specific Garmin numbers/context (plus daily factors like sleep/stress when available) and giving a succinct, factual recommendation—not a generic Garmin summary or stuck `"Thinking..."`.

@@ -36,3 +36,4 @@ Read this file FIRST in every fresh session working on **Cryptid Running's Coach
 - `2026-12-17` — Isolate all `web_app` tests with `tmp_path` SQLite URLs — otherwise pytest hits real `data/users.db`.
 - `2026-12-17` — Keep chat replies concise, technical, and factual (~100–150 words) unless Tone Dial or user explicitly requests otherwise — generic/wordy Garmin recaps fail user value.
 - `2026-12-22` — Send `/compact` alone and never switch to a heavy/different provider model mid-long-thread — combining `/compact & ...` skips compaction and switching mid-thread breaks prompt caching (enforced by `Global Tools/hooks/session-guard.py`; reply `handoff` instead).
+- `2026-12-23` — On every handoff, load root `AGENTS.md` + `Orren/BRAIN.md` + `Orren/HANDOFF.md` + `Global Tools/MASTER-INDEX.md` — `session-handoff.md`'s bare prompt previously omitted `/global-tools`.

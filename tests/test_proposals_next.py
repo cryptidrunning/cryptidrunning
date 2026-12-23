@@ -39,8 +39,12 @@ def test_proposal_1_cycles_calendar_crud_and_session_push(tmp_path):
 
     # Landing page renders updated A/B/C calendar UI & debrief card
     html = client.get("/").text
-    assert "Race Cycles &amp; Workout Calendar (A/B/C)" in html
+    assert "Plan &amp; Races (A/B/C)" in html
+    assert 'id="cycle-countdown-bar"' in html
     assert 'id="debrief-card"' in html
+    assert 'id="debrief-details"' in html
+    assert 'id="status-popover"' in html
+    assert 'id="more-skills-popover"' in html
     assert 'id="owner-telemetry-section"' in html
 
     # New users start with an empty race schedule (no pre-loaded personal races)
