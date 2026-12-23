@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-PLANNER_HTML = """<!DOCTYPE html>
+PLANNER_HTML = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -41,6 +41,7 @@ PLANNER_HTML = """<!DOCTYPE html>
       background: var(--bg);
       color: var(--text);
       line-height: 1.45;
+      overflow-x: clip;
     }
     header {
       position: sticky;
@@ -55,7 +56,7 @@ PLANNER_HTML = """<!DOCTYPE html>
       justify-content: space-between;
       gap: 0.6rem;
     }
-    .hdr-left { display: flex; align-items: center; gap: 0.65rem; min-width: 0; }
+    .hdr-left { display: flex; align-items: center; flex-wrap: wrap; gap: 0.65rem; min-width: 0; }
     .hdr-left a {
       text-decoration: none;
       color: var(--muted);
@@ -65,6 +66,8 @@ PLANNER_HTML = """<!DOCTYPE html>
       border-radius: 8px;
       padding: 0.3rem 0.6rem;
       background: var(--bg);
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .hdr-left h1 {
       font-family: 'Plus Jakarta Sans', sans-serif;
@@ -83,6 +86,9 @@ PLANNER_HTML = """<!DOCTYPE html>
       padding: 0.18rem 0.55rem;
       border-radius: 999px;
       white-space: nowrap;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .hdr-actions { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
     button, .btn {
@@ -130,7 +136,7 @@ PLANNER_HTML = """<!DOCTYPE html>
 
     .layout-shell {
       display: grid;
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       gap: 1rem;
       max-width: 1480px;
       margin: 0 auto;
@@ -155,7 +161,7 @@ PLANNER_HTML = """<!DOCTYPE html>
 
     #windows-grid {
       display: grid;
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       gap: 1rem;
     }
     @media (min-width: 860px) {
@@ -168,6 +174,7 @@ PLANNER_HTML = """<!DOCTYPE html>
       border: 1px solid var(--border);
       border-radius: 12px;
       overflow: hidden;
+      min-width: 0;
       box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
     }
     .win-card.hidden { display: none; }
@@ -189,9 +196,10 @@ PLANNER_HTML = """<!DOCTYPE html>
       display: flex;
       align-items: center;
       gap: 0.45rem;
+      min-width: 0;
     }
-    .win-controls { display: flex; align-items: center; gap: 0.25rem; }
-    .win-body { padding: 0.75rem 0.85rem; overflow-x: auto; }
+    .win-controls { display: flex; align-items: center; gap: 0.25rem; flex-shrink: 0; }
+    .win-body { padding: 0.75rem 0.85rem; overflow-x: auto; -webkit-overflow-scrolling: touch; }
     .win-card.collapsed .win-body { display: none; }
 
     table {
@@ -300,6 +308,7 @@ PLANNER_HTML = """<!DOCTYPE html>
       flex-direction: column;
       max-height: calc(100vh - 86px);
       overflow: hidden;
+      min-width: 0;
       box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
     }
     #chat-dock.open { display: flex; }
@@ -360,6 +369,7 @@ PLANNER_HTML = """<!DOCTYPE html>
     }
     #chat-input {
       flex: 1;
+      min-width: 0;
       font-family: inherit;
       font-size: 0.82rem;
       padding: 0.45rem 0.55rem;
@@ -384,6 +394,19 @@ PLANNER_HTML = """<!DOCTYPE html>
       z-index: 50;
     }
     #toast.visible { display: block; }
+    @media (max-width: 600px) {
+      header { padding: 0.55rem 0.75rem; gap: 0.45rem; }
+      .hdr-left { width: 100%; gap: 0.45rem; row-gap: 0.35rem; }
+      .hdr-left h1 { font-size: 0.98rem; }
+      .race-badge { font-size: 0.72rem; padding: 0.15rem 0.5rem; }
+      .hdr-actions { width: 100%; gap: 0.35rem; }
+      .hdr-actions button { flex: 1 1 auto; padding: 0.34rem 0.48rem; font-size: 0.74rem; text-align: center; white-space: nowrap; }
+      .layout-shell { padding: 0.75rem; gap: 0.75rem; }
+      .win-head { padding: 0.55rem 0.7rem; }
+      .win-title { font-size: 0.86rem; }
+      .win-body { padding: 0.65rem 0.7rem; }
+      #chat-dock { position: static; max-height: none; }
+    }
   </style>
 </head>
 <body>

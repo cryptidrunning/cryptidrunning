@@ -21,5 +21,19 @@
         ]
       }
     ]
+  },
+  "proof-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"../Global Tools/hooks/proof-guard.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
   }
 }

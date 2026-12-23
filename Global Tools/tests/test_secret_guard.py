@@ -71,6 +71,8 @@ def test_allows_placeholders_env_refs_and_repeated_chars():
         'PASSWORD=changeme_please_now',
         'DATABASE_URL=postgresql://user:password1234@localhost/db',
         'SECRET_KEY=AAAAAAAAAAAAAAAAAAAA',
+        'api_key=settings.gemini_api_key',
+        'garmin_personal_api_key: document.getElementById("api-key").value',
     ]
     for content in safe_contents:
         assert _call("write_file", {"Path": "README.md", "Content": content}) == {}, content

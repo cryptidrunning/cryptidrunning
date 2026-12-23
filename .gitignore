@@ -9,3 +9,6 @@ build/
 data/
 garmin_tokens.json
 watch-app/sdk-manager/
+.proof-receipt.json
+Orren/toolbox/.smoke/
+.config/

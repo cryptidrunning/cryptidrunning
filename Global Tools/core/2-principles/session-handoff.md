@@ -11,6 +11,7 @@ Activate whenever the user says **`handoff`**, **`fresh chat`**, or **`new chat`
 Write `<Project>/HANDOFF.md` (or `./HANDOFF.md` if no project subfolder exists), strictly **under 30 lines**, containing **zero secrets, tokens, or passwords**:
 - **Current Goal:** 1 sentence.
 - **Done This Session:** 2–5 short bullets (include commit hash or test counts if applicable).
+- **Proof Receipt:** Copy `status`, `timestamp`, `git_head`, and check summary from `.proof-receipt.json` at repo root (or write `unverified` if missing, stale, or files changed since the last receipt).
 - **Active Files:** Exact relative paths being worked on.
 - **Next 1–3 Steps:** Ordered, concrete actions ready to run immediately.
 - **Open Decisions:** Anything waiting on user input (or `None`).

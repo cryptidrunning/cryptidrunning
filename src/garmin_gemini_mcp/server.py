@@ -96,8 +96,13 @@ def create_mcp_server(
                     "garmin_email": stored.garmin_email if stored else None,
                 }
             )
+            jwt_loader, jwt_saver = user_store.garmin_jwt_callbacks()
             personal = (
-                GarminPersonalAPIClient(user_settings.garmin_personal_api_key)
+                GarminPersonalAPIClient(
+                    user_settings.garmin_personal_api_key,
+                    jwt_loader=jwt_loader,
+                    jwt_saver=jwt_saver,
+                )
                 if user_settings.garmin_personal_api_key
                 else None
             )

@@ -8,7 +8,7 @@ import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from cryptography.fernet import Fernet, InvalidToken
 from pydantic import BaseModel, Field
@@ -310,6 +310,26 @@ class EncryptedUserStore:
             with self._connect_sqlite() as conn:
                 conn.execute(sql, (kind, item_key))
                 conn.commit()
+
+    def garmin_jwt_callbacks(
+        self,
+    ) -> tuple[Callable[[str], tuple[str, float] | None], Callable[[str, str, float], None]]:
+        """Return (jwt_loader, jwt_saver) callbacks persisting Garmin JWTs in oauth_kv."""
+
+        def _loader(key_hash: str) -> tuple[str, float] | None:
+            item = self.get_oauth_item("garmin_jwt", key_hash)
+            if not item:
+                return None
+            tok = item.get("token")
+            exp = item.get("expires_at")
+            if isinstance(tok, str) and tok and isinstance(exp, (int, float)):
+                return (tok, float(exp))
+            return None
+
+        def _saver(key_hash: str, token: str, expires_at: float) -> None:
+            self.put_oauth_item("garmin_jwt", key_hash, {"token": token, "expires_at": float(expires_at)})
+
+        return _loader, _saver
 
     def record_feature_signal(
         self,

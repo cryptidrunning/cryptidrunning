@@ -100,6 +100,7 @@ INDEX_HTML = """<!DOCTYPE html>
       min-height: 100vh;
       display: flex;
       flex-direction: column;
+      overflow-x: clip;
       -webkit-font-smoothing: antialiased;
     }
     h1, h2, h3, .brand-title {
@@ -127,7 +128,7 @@ INDEX_HTML = """<!DOCTYPE html>
       gap: 0.75rem;
       flex-wrap: wrap;
     }
-    .brand { display: flex; align-items: center; gap: 0.65rem; }
+    .brand { display: flex; align-items: center; gap: 0.65rem; min-width: 0; }
     .brand-title { font-weight: 800; font-size: 0.98rem; color: var(--text); display: block; line-height: 1.2; }
     .brand-sub { display: block; font-size: 0.73rem; font-weight: 500; color: var(--muted); }
     .logo-svg {
@@ -169,6 +170,7 @@ INDEX_HTML = """<!DOCTYPE html>
     main {
       flex: 1;
       width: 100%;
+      min-width: 0;
       max-width: 780px;
       margin: 0 auto;
       padding: 1.5rem 1rem 3.5rem;
@@ -242,11 +244,11 @@ INDEX_HTML = """<!DOCTYPE html>
       box-shadow: var(--shadow-sm);
     }
     .onboarding-card.visible { display: block; }
-    .onboarding-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.55rem; }
+    .onboarding-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.55rem; }
     .onboarding-head h2 { margin: 0; font-size: 0.94rem; }
     .onboarding-steps { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.45rem; }
     .onboarding-step {
-      display: flex; align-items: center; justify-content: space-between; gap: 0.6rem;
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem;
       font-size: 0.85rem; padding: 0.42rem 0.65rem; border-radius: 10px;
       background: var(--surface-soft); border: 1px solid var(--border);
     }
@@ -291,12 +293,13 @@ INDEX_HTML = """<!DOCTYPE html>
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
       gap: 0.75rem;
       padding: 0.7rem 1rem;
       background: var(--surface);
       border-bottom: 1px solid var(--border);
     }
-    .messenger-title { display: flex; align-items: center; gap: 0.55rem; }
+    .messenger-title { display: flex; align-items: center; gap: 0.55rem; min-width: 0; flex-wrap: wrap; }
     .messenger-name { font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 700; font-size: 0.95rem; }
     .messenger-tone {
       font-size: 0.72rem;
@@ -450,6 +453,7 @@ INDEX_HTML = """<!DOCTYPE html>
     }
     .chat-form input {
       flex: 1;
+      min-width: 0;
       border: 1px solid var(--border-strong);
       border-radius: 999px;
       outline: none;
@@ -474,7 +478,7 @@ INDEX_HTML = """<!DOCTYPE html>
     }
     .profile-card.visible { display: block; }
     .profile-head {
-      display: flex; justify-content: space-between; align-items: center;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.35rem;
       margin-bottom: 0.8rem;
     }
     .profile-head h2 { margin: 0; font-size: 0.92rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
@@ -771,7 +775,7 @@ INDEX_HTML = """<!DOCTYPE html>
     .debrief-card.yellow { border-left-color: #d97706; }
     .debrief-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.35rem; }
     .debrief-title { font-size: 0.88rem; font-weight: 700; color: var(--text); }
-    .debrief-pill { font-size: 0.7rem; font-weight: 700; padding: 0.16rem 0.5rem; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.04em; }
+    .debrief-pill { font-size: 0.7rem; font-weight: 700; padding: 0.16rem 0.5rem; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.04em; flex-shrink: 0; white-space: nowrap; }
     .debrief-pill.green { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
     .debrief-pill.yellow { background: #fffbeb; color: #92400e; border: 1px solid #fcd34d; }
     .debrief-line { font-size: 0.82rem; color: #334155; margin: 0.22rem 0; line-height: 1.4; }
@@ -1012,6 +1016,34 @@ INDEX_HTML = """<!DOCTYPE html>
     .guide-item { margin-top: 0.55rem; font-size: 0.83rem; }
     .guide-item h4 { margin: 0 0 0.25rem; font-size: 0.84rem; color: var(--text); }
     .guide-item ul { margin: 0; padding-left: 1.15rem; }
+    @media (max-width: 560px) {
+      header { padding: 0.58rem 0.85rem; gap: 0.45rem; flex-wrap: nowrap; }
+      .brand { flex: 1 1 auto; gap: 0.5rem; }
+      .brand > div { min-width: 0; }
+      .logo-svg { width: 34px; height: 34px; }
+      .brand-title { font-size: 0.86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .brand-sub { font-size: 0.68rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .header-actions { flex-shrink: 0; }
+      .pill { max-width: 142px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0.24rem 0.52rem; font-size: 0.72rem; }
+      main { padding: 0.95rem 0.8rem 2.75rem; gap: 0.85rem; }
+      .onboarding-card { padding: 0.8rem 0.9rem; }
+      .onboarding-step { flex-direction: column; align-items: stretch; gap: 0.5rem; }
+      .debrief-card { margin-bottom: 0; padding: 0.48rem 0.65rem; }
+      .debrief-strip { gap: 0.35rem; }
+      .debrief-strip-actions button { padding: 0.18rem 0.45rem; font-size: 0.7rem; }
+      .messenger-bar { padding: 0.6rem 0.8rem; gap: 0.45rem; }
+      .messenger-thread { padding: 0.8rem; min-height: 165px; }
+      .chat-form { padding: 0.5rem 0.65rem; gap: 0.4rem; }
+      .chat-form input { font-size: 0.9rem; padding: 0.52rem 0.85rem; }
+      .chat-form button { padding: 0.52rem 0.95rem; flex-shrink: 0; }
+      .profile-card { padding: 0.9rem; }
+      .focus-grid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.6rem; }
+      .race-form-grid { grid-template-columns: minmax(0, 1fr); }
+      .race-form-grid .race-field { grid-column: 1 / -1 !important; min-width: 0 !important; }
+    }
+    @media (max-width: 350px) {
+      header { flex-wrap: wrap; }
+    }
   </style>
 </head>
 <body>
@@ -3113,18 +3145,7 @@ def create_web_app(
             return str(request.state.orren_uid)
         return "default"
 
-    def _load_persisted_jwt(key_hash: str) -> tuple[str, float] | None:
-        item = store.get_oauth_item("garmin_jwt", key_hash)
-        if not item:
-            return None
-        tok = item.get("token")
-        exp = item.get("expires_at")
-        if isinstance(tok, str) and tok and isinstance(exp, (int, float)):
-            return (tok, float(exp))
-        return None
-
-    def _save_persisted_jwt(key_hash: str, token: str, expires_at: float) -> None:
-        store.put_oauth_item("garmin_jwt", key_hash, {"token": token, "expires_at": float(expires_at)})
+    _load_persisted_jwt, _save_persisted_jwt = store.garmin_jwt_callbacks()
 
     def _is_sample_mode(user_id: str) -> bool:
         item = store.get_oauth_item("sample_mode", user_id)
@@ -3476,7 +3497,11 @@ def create_web_app(
             clean_key = str(api_key).strip()
             existing.garmin_personal_api_key = clean_key
             try:
-                probe = GarminPersonalAPIClient(clean_key)
+                probe = GarminPersonalAPIClient(
+                    clean_key,
+                    jwt_loader=_load_persisted_jwt,
+                    jwt_saver=_save_persisted_jwt,
+                )
                 prof = probe.get_user_settings()
                 if isinstance(prof, dict):
                     dn = prof.get("displayName") or prof.get("userName")

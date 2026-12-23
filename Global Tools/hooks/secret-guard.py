@@ -48,9 +48,10 @@ DB_URL_RE = re.compile(r"\bpostgres(?:ql)?://[^/\s:@]+:([^/\s@]{8,})@", re.IGNOR
 
 ASSIGNMENT_RE = re.compile(
     r"\b([A-Z0-9_]*(?:API_KEY|CLIENT_SECRET|SECRET_KEY|ENCRYPTION_KEY|PRIVATE_KEY|"
-    r"AUTH_TOKEN|ACCESS_TOKEN|PASSWORD))\s*[:=]\s*[\"']?([A-Za-z0-9+/=._-]{16,})[\"']?",
+    r"AUTH_TOKEN|ACCESS_TOKEN|PASSWORD))\s*[:=]\s*([\"']?)([A-Za-z0-9+/=._-]{16,})\2",
     re.IGNORECASE,
 )
+CODE_IDENT_RE = re.compile(r"^[a-z_][a-z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*$")
 
 
 def _is_local_env_file(path_str: str) -> bool:
@@ -109,7 +110,10 @@ def _scan_text(text: str) -> tuple[str, str] | None:
 
     for match in ASSIGNMENT_RE.finditer(text):
         var_name = match.group(1)
-        value = match.group(2)
+        quote = match.group(2)
+        value = match.group(3)
+        if not quote and not value.startswith("eyJ") and CODE_IDENT_RE.match(value):
+            continue
         if not _is_placeholder(value):
             return (f"hardcoded {var_name}", _redacted_prefix(value))
 
