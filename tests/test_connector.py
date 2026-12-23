@@ -5,8 +5,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from garmin_gemini_mcp.config import Settings
-from garmin_gemini_mcp.connector import GarminConnector
+from garmin_gemini_mcp.connector import GarminConnector, clear_response_cache
 from garmin_gemini_mcp.models import WorkoutSpec, WorkoutStepSpec
+from garmin_gemini_mcp.personal_api import GarminPersonalAPIError
 from garmin_gemini_mcp.web_client import GarminWebClient
 
 
@@ -73,6 +74,7 @@ def test_web_client_mfa_and_calendar_zero_indexed(tmp_path):
 
 
 def test_connector_fallback_warning_and_dry_run():
+    clear_response_cache()
     settings = Settings(
         garmin_personal_api_key="key",
         garmin_personal_api_key_expires_at="2020-01-01",
@@ -109,3 +111,33 @@ def test_connector_fallback_warning_and_dry_run():
     assert created["source"] == "web_sso"
     assert created["data"]["created"]["workoutId"] == 555
     web.schedule_workout.assert_called_once_with(555, "2026-12-20")
+
+
+def test_connector_caches_reads_and_skips_sso_fallback_on_429():
+    clear_response_cache()
+    settings = Settings(garmin_personal_api_key="key")
+    personal = MagicMock()
+    personal.get_activities.return_value = [{"activityId": 101}]
+    web = MagicMock()
+
+    conn = GarminConnector(settings, personal_client=personal, web_client=web, cache_scope="user-a")
+
+    first = conn.get_activities(start=0, limit=5)
+    second = conn.get_activities(start=0, limit=5)
+    assert first["data"] == [{"activityId": 101}]
+    assert second["data"] == [{"activityId": 101}]
+    assert second.get("cached") is True
+    assert personal.get_activities.call_count == 1
+
+    # On 429 with use_cache=False, must NOT fall back to Web/SSO
+    personal.get_activities.side_effect = GarminPersonalAPIError("HTTP 429", status_code=429, retry_after=120.0)
+    with pytest.raises(GarminPersonalAPIError) as exc_info:
+        conn.get_activities(start=0, limit=5, use_cache=False)
+    assert exc_info.value.status_code == 429
+    web.get_activities.assert_not_called()
+
+    # Different user scope with no stale cache also raises 429 without hitting Web/SSO
+    conn_b = GarminConnector(settings, personal_client=personal, web_client=web, cache_scope="user-b")
+    with pytest.raises(GarminPersonalAPIError):
+        conn_b.get_activities(start=0, limit=5)
+    web.get_activities.assert_not_called()

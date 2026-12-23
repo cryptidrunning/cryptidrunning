@@ -8,7 +8,7 @@ import ssl
 import threading
 import time
 import hashlib
-from typing import Any
+from typing import Any, Callable
 
 import certifi
 import httpx
@@ -26,17 +26,34 @@ DEFAULT_TTL_SECONDS = 23 * 3600
 # short-lived GarminPersonalAPIClient instance reuses the 24-hour JWT instead of
 # hitting Garmin's token endpoint on every HTTP request (which triggers HTTP 429).
 _JWT_CACHE: dict[str, tuple[str, float]] = {}
+_TOKEN_COOLDOWN: dict[str, float] = {}
 _JWT_CACHE_LOCK = threading.Lock()
+DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS = 120.0
+MAX_RATE_LIMIT_COOLDOWN_SECONDS = 1800.0
 
 
 def _cache_key_for_api_key(api_key: str) -> str:
     return hashlib.sha256(api_key.encode("utf-8")).hexdigest()
 
 
+def _parse_retry_after(header_value: str | None, default: float = DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS) -> float:
+    """Parse HTTP Retry-After seconds header, clamped to a safe range."""
+    if not header_value:
+        return default
+    try:
+        secs = float(header_value.strip())
+    except (ValueError, TypeError):
+        return default
+    if secs <= 0:
+        return default
+    return min(secs, MAX_RATE_LIMIT_COOLDOWN_SECONDS)
+
+
 def clear_jwt_cache() -> None:
-    """Clear the process-wide Garmin Personal API JWT cache (primarily for tests)."""
+    """Clear the process-wide Garmin Personal API JWT and cooldown caches (primarily for tests)."""
     with _JWT_CACHE_LOCK:
         _JWT_CACHE.clear()
+        _TOKEN_COOLDOWN.clear()
 
 
 def _build_ssl_context() -> ssl.SSLContext:
@@ -68,9 +85,15 @@ def _extract_jwt_exp(token: str) -> float | None:
 class GarminPersonalAPIError(RuntimeError):
     """Raised when a Garmin Personal API request fails."""
 
-    def __init__(self, message: str, status_code: int | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        status_code: int | None = None,
+        retry_after: float | None = None,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.retry_after = retry_after
 
 
 class GarminPersonalAPIClient:
@@ -83,6 +106,8 @@ class GarminPersonalAPIClient:
         base_url: str = BASE_URL,
         timeout: float = 30.0,
         client: httpx.Client | None = None,
+        jwt_loader: Callable[[str], tuple[str, float] | None] | None = None,
+        jwt_saver: Callable[[str, str, float], None] | None = None,
     ) -> None:
         if not api_key or not api_key.strip():
             raise ValueError("GARMIN_PERSONAL_API_KEY is required")
@@ -91,6 +116,8 @@ class GarminPersonalAPIClient:
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout
         self._owns_client = client is None
+        self._jwt_loader = jwt_loader
+        self._jwt_saver = jwt_saver
         self._client = client or httpx.Client(
             base_url=self._base_url,
             timeout=self._timeout,
@@ -120,16 +147,43 @@ class GarminPersonalAPIClient:
     def refresh_token(self, *, force: bool = False) -> str:
         """Exchange the Personal API key for a 24-hour JWT bearer token (cached per key)."""
         with _JWT_CACHE_LOCK:
+            now = time.time()
             if not force:
                 cached = _JWT_CACHE.get(self._cache_key)
-                if cached and time.time() < (cached[1] - 60):
+                if cached and now < (cached[1] - 60):
                     self._jwt_token, self._jwt_expires_at = cached
                     return cached[0]
+                if self._jwt_loader is not None:
+                    try:
+                        persisted = self._jwt_loader(self._cache_key)
+                    except Exception:
+                        persisted = None
+                    if persisted and persisted[0] and now < (persisted[1] - 60):
+                        self._jwt_token, self._jwt_expires_at = persisted
+                        _JWT_CACHE[self._cache_key] = persisted
+                        return persisted[0]
+
+            cooldown_until = _TOKEN_COOLDOWN.get(self._cache_key, 0.0)
+            if now < cooldown_until:
+                wait_secs = max(1, int(cooldown_until - now))
+                raise GarminPersonalAPIError(
+                    f"Garmin Personal API token endpoint is cooling down after HTTP 429; retry in {wait_secs}s.",
+                    status_code=429,
+                    retry_after=float(wait_secs),
+                )
 
             resp = self._client.post(
                 TOKEN_ENDPOINT,
                 headers={"Authorization": f"ApiKey {self._api_key}"},
             )
+            if resp.status_code == 429:
+                retry_after = _parse_retry_after(resp.headers.get("retry-after"))
+                _TOKEN_COOLDOWN[self._cache_key] = time.time() + retry_after
+                raise GarminPersonalAPIError(
+                    f"Failed to exchange Personal API key for JWT: HTTP 429 - {resp.text}",
+                    status_code=429,
+                    retry_after=retry_after,
+                )
             if resp.status_code >= 400:
                 raise GarminPersonalAPIError(
                     f"Failed to exchange Personal API key for JWT: HTTP {resp.status_code} - {resp.text}",
@@ -157,6 +211,12 @@ class GarminPersonalAPIClient:
             jwt_exp = _extract_jwt_exp(token)
             self._jwt_expires_at = jwt_exp if jwt_exp is not None else (time.time() + DEFAULT_TTL_SECONDS)
             _JWT_CACHE[self._cache_key] = (self._jwt_token, self._jwt_expires_at)
+            _TOKEN_COOLDOWN.pop(self._cache_key, None)
+            if self._jwt_saver is not None:
+                try:
+                    self._jwt_saver(self._cache_key, self._jwt_token, self._jwt_expires_at)
+                except Exception:
+                    pass
             return token
 
     def _get_token(self) -> str:
@@ -183,9 +243,15 @@ class GarminPersonalAPIClient:
             resp = self._client.request(method, path, params=params, headers=headers)
 
         if resp.status_code >= 400:
+            retry_after = (
+                _parse_retry_after(resp.headers.get("retry-after"))
+                if resp.status_code == 429
+                else None
+            )
             raise GarminPersonalAPIError(
                 f"Garmin Personal API error on {method} {path}: HTTP {resp.status_code} - {resp.text}",
                 status_code=resp.status_code,
+                retry_after=retry_after,
             )
         if not resp.content:
             return None

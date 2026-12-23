@@ -3068,6 +3068,32 @@ def create_web_app(
             return str(request.state.orren_uid)
         return "default"
 
+    def _load_persisted_jwt(key_hash: str) -> tuple[str, float] | None:
+        item = store.get_oauth_item("garmin_jwt", key_hash)
+        if not item:
+            return None
+        tok = item.get("token")
+        exp = item.get("expires_at")
+        if isinstance(tok, str) and tok and isinstance(exp, (int, float)):
+            return (tok, float(exp))
+        return None
+
+    def _save_persisted_jwt(key_hash: str, token: str, expires_at: float) -> None:
+        store.put_oauth_item("garmin_jwt", key_hash, {"token": token, "expires_at": float(expires_at)})
+
+    def _garmin_error_response(exc: Exception) -> JSONResponse:
+        status_code = getattr(exc, "status_code", None)
+        if status_code == 429 or "HTTP 429" in str(exc) or "429 Too Many Requests" in str(exc):
+            retry_after = getattr(exc, "retry_after", None)
+            payload: dict[str, Any] = {
+                "error": "Garmin Connect rate-limited this request. Cooling down — please retry shortly.",
+                "rate_limited": True,
+            }
+            if retry_after is not None:
+                payload["retry_after"] = int(retry_after)
+            return JSONResponse(payload, status_code=429)
+        return JSONResponse({"error": str(exc)}, status_code=500)
+
     def _connector_for_user(user_id: str) -> GarminConnector:
         stored = store.get(user_id)
         if settings.alpha_mode:
@@ -3082,7 +3108,11 @@ def create_web_app(
                 }
             )
             personal = (
-                GarminPersonalAPIClient(user_settings.garmin_personal_api_key)
+                GarminPersonalAPIClient(
+                    user_settings.garmin_personal_api_key,
+                    jwt_loader=_load_persisted_jwt,
+                    jwt_saver=_save_persisted_jwt,
+                )
                 if user_settings.garmin_personal_api_key
                 else None
             )
@@ -3093,6 +3123,7 @@ def create_web_app(
                 user_settings,
                 personal_client=personal,
                 web_client=web,
+                cache_scope=user_id,
             )
 
         if stored is None or (
@@ -3113,7 +3144,11 @@ def create_web_app(
             }
         )
         personal = (
-            GarminPersonalAPIClient(user_settings.garmin_personal_api_key)
+            GarminPersonalAPIClient(
+                user_settings.garmin_personal_api_key,
+                jwt_loader=_load_persisted_jwt,
+                jwt_saver=_save_persisted_jwt,
+            )
             if user_settings.garmin_personal_api_key
             else None
         )
@@ -3123,7 +3158,7 @@ def create_web_app(
             web = GarminWebClient(email=user_settings.garmin_email, persist_to_disk=False)
             if stored.garmin_sso_tokens_json:
                 web.load_session_tokens(stored.garmin_sso_tokens_json)
-        return GarminConnector(user_settings, personal_client=personal, web_client=web)
+        return GarminConnector(user_settings, personal_client=personal, web_client=web, cache_scope=user_id)
 
     async def index(_request: Request) -> HTMLResponse:
         return HTMLResponse(INDEX_HTML)
@@ -3374,7 +3409,7 @@ def create_web_app(
             summary = analyze_running_history(resp.get("data") or [])
             return JSONResponse(summary)
         except Exception as exc:
-            return JSONResponse({"error": str(exc)}, status_code=500)
+            return _garmin_error_response(exc)
 
     async def year_in_sport_endpoint(request: Request) -> JSONResponse:
         user_id = await _resolve_user_id(request)
@@ -3387,7 +3422,7 @@ def create_web_app(
             report = build_year_in_sport(resp.get("data") or [], year=year)
             return JSONResponse(report)
         except Exception as exc:
-            return JSONResponse({"error": str(exc)}, status_code=500)
+            return _garmin_error_response(exc)
 
     async def rpg_stats_endpoint(request: Request) -> JSONResponse:
         user_id = await _resolve_user_id(request)
@@ -3398,7 +3433,7 @@ def create_web_app(
             stats = build_rpg_stats(resp.get("data") or [])
             return JSONResponse(stats)
         except Exception as exc:
-            return JSONResponse({"error": str(exc)}, status_code=500)
+            return _garmin_error_response(exc)
 
     async def runner_profile_endpoint(request: Request) -> JSONResponse:
         user_id = await _resolve_user_id(request)
@@ -3430,7 +3465,7 @@ def create_web_app(
                 }
             )
         except Exception as exc:
-            return JSONResponse({"error": str(exc)}, status_code=500)
+            return _garmin_error_response(exc)
 
     def _is_owner_request(request: Request, user_id: str) -> bool:
         if settings.admin_token:
