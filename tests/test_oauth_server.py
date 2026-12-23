@@ -92,7 +92,7 @@ def test_create_mcp_server_modes():
     connector = MagicMock()
     settings_local = Settings(mcp_auth_mode="local", mcp_public_url="https://mcp.example.com")
     mcp_local, ts_local = create_mcp_server(settings_local, connector=connector)
-    assert mcp_local.name == "garmin-connect"
+    assert mcp_local.name == "Coach Orren"
     assert "mcp.example.com" in ts_local.allowed_hosts
 
     settings_auth0 = Settings(
@@ -102,7 +102,7 @@ def test_create_mcp_server_modes():
         auth0_audience="https://mcp.example.com",
     )
     mcp_auth0, _ = create_mcp_server(settings_auth0, connector=connector)
-    assert mcp_auth0.name == "garmin-connect"
+    assert mcp_auth0.name == "Coach Orren"
 
 
 @pytest.mark.asyncio

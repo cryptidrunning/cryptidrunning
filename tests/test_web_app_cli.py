@@ -43,6 +43,16 @@ def test_web_app_routes(tmp_path):
     r_idx = client.get("/")
     assert r_idx.status_code == 200
     assert "Coach Orren" in r_idx.text
+    assert "/static/orren-logo.png" in r_idx.text
+
+    r_logo = client.get("/static/orren-logo.png")
+    assert r_logo.status_code == 200
+    assert r_logo.headers["content-type"] == "image/png"
+    assert len(r_logo.content) > 1000
+
+    r_fav = client.get("/favicon.ico")
+    assert r_fav.status_code == 200
+    assert r_fav.headers["content-type"] == "image/png"
 
     r_health = client.get("/api/health")
     assert r_health.status_code == 200
@@ -78,7 +88,7 @@ def test_web_app_routes(tmp_path):
 
     r_cyc = client.get("/api/cycles")
     assert r_cyc.status_code == 200
-    assert len(r_cyc.json()["cycles"]) >= 2
+    assert r_cyc.json()["cycles"] == []
 
     r_add_cyc = client.post(
         "/api/cycles",

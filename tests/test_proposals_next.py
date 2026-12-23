@@ -43,12 +43,61 @@ def test_proposal_1_cycles_calendar_crud_and_session_push(tmp_path):
     assert 'id="debrief-card"' in html
     assert 'id="owner-telemetry-section"' in html
 
-    # Default cycles include pushable sessions
+    # New users start with an empty race schedule (no pre-loaded personal races)
     res = client.get("/api/cycles")
     assert res.status_code == 200
-    cycles = res.json()["cycles"]
-    assert len(cycles) >= 2
-    first_session = cycles[0]["blocks"][0]["sessions"][0]
+    assert res.json()["cycles"] == []
+    assert 'id="cycle-empty-setup"' in html
+    assert "Sign-in in one tap" in html
+    assert "Gemini &gt; Menu &gt; More &gt; Customize &gt; Connectors &gt; (+) or Add" in html
+
+    # Race autocomplete lookup returns matching race metadata
+    r_lookup = client.get("/api/race-lookup?q=boston")
+    assert r_lookup.status_code == 200
+    matches = r_lookup.json()["results"]
+    assert matches and matches[0]["name"] == "Boston Marathon"
+    assert matches[0]["distance"] == "Marathon"
+    assert matches[0]["website_url"].startswith("https://")
+
+    # Add an A-race cycle with distance and website link
+    r_create = client.post(
+        "/api/cycles",
+        json={
+            "id": "spring-a-race",
+            "name": "Spring Marathon",
+            "priority": "A",
+            "distance": "Marathon",
+            "website_url": "https://example.com/marathon",
+            "race_date": "2027-04-19",
+            "blocks": [
+                {
+                    "name": "Block 1: Base",
+                    "weeks": "Weeks 1–4",
+                    "focus": "Easy aerobic base",
+                    "target": "40 mi/wk",
+                    "sessions": [
+                        {
+                            "id": "b1-easy",
+                            "day": "Tue",
+                            "title": "Easy + Strides",
+                            "workout": {
+                                "name": "Easy + Strides",
+                                "sport": "running",
+                                "steps": [
+                                    {"kind": "step", "step_type": "warmup", "end_condition": "time", "duration_seconds": 1800, "target_type": "no_target"}
+                                ],
+                            },
+                        }
+                    ],
+                }
+            ],
+        },
+    )
+    assert r_create.status_code == 200
+    created_cycle = r_create.json()["cycle"]
+    assert created_cycle["distance"] == "Marathon"
+    assert created_cycle["website_url"] == "https://example.com/marathon"
+    first_session = created_cycle["blocks"][0]["sessions"][0]
     assert first_session["workout"]["steps"]
 
     # Preview and push a planned cycle session

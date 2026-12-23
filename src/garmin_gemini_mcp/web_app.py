@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import html
 import json
+from pathlib import Path
 import re
 from typing import Any, Callable
 
@@ -30,12 +31,21 @@ INDEX_HTML = """<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Science-based Garmin Connect and Gemini running coach with recovery insights and structured workouts." />
+  <meta name="theme-color" content="#2563eb" />
+  <meta property="og:title" content="Cryptid Running's Coach: Orren" />
+  <meta property="og:description" content="Everyone can be their own legend. Sync Garmin runs, sleep &amp; HRV recovery with Gemini coaching." />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="https://cryptidrunning.onrender.com/static/orren-logo.png" />
+  <link rel="icon" type="image/png" href="/static/orren-logo.png" />
+  <link rel="apple-touch-icon" href="/static/orren-logo.png" />
   <title>Cryptid Running's Coach: Orren</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
+      color-scheme: light;
       --bg: #f3f5f9;
       --surface: #ffffff;
       --surface-soft: #f8fafc;
@@ -101,11 +111,12 @@ INDEX_HTML = """<!DOCTYPE html>
     .brand-sub { display: block; font-size: 0.73rem; font-weight: 500; color: var(--muted); }
     .logo-svg {
       flex-shrink: 0;
+      object-fit: cover;
       image-rendering: pixelated;
       background: #f1f5f9;
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 3px;
+      padding: 0;
     }
     .header-actions { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; justify-content: flex-end; }
     .status-dot {
@@ -569,6 +580,54 @@ INDEX_HTML = """<!DOCTYPE html>
     .session-actions input[type="date"] { font: inherit; font-size: 0.75rem; padding: 0.24rem 0.4rem; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); }
     .session-actions button { padding: 0.25rem 0.58rem; font-size: 0.74rem; }
     .cycle-pills { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.65rem; }
+    .race-setup-card {
+      background: #f8fafc;
+      border: 1px dashed var(--border-strong);
+      border-radius: 10px;
+      padding: 0.9rem;
+      margin-bottom: 0.65rem;
+    }
+    .race-setup-card h4 { margin: 0 0 0.25rem; font-size: 0.92rem; color: var(--text); }
+    .race-setup-card p { margin: 0 0 0.65rem; font-size: 0.8rem; color: var(--muted); }
+    .race-form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 0.5rem;
+      align-items: end;
+    }
+    .race-field { display: flex; flex-direction: column; gap: 0.2rem; position: relative; }
+    .race-field label { font-size: 0.72rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+    .race-field input, .race-field select {
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 0.45rem 0.6rem;
+      font-size: 0.84rem;
+      background: #fff;
+      color: var(--text);
+    }
+    .race-suggestions {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      background: #fff;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+      z-index: 30;
+      max-height: 220px;
+      overflow-y: auto;
+      display: none;
+    }
+    .race-suggestion-item {
+      padding: 0.45rem 0.65rem;
+      cursor: pointer;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.82rem;
+    }
+    .race-suggestion-item:last-child { border-bottom: none; }
+    .race-suggestion-item:hover { background: #eff6ff; }
+    .race-suggestion-meta { font-size: 0.72rem; color: var(--muted); }
     .cycle-pill {
       display: inline-flex; align-items: center; gap: 0.35rem;
       padding: 0.3rem 0.65rem; border-radius: 999px; border: 1px solid var(--border-strong);
@@ -618,27 +677,40 @@ INDEX_HTML = """<!DOCTYPE html>
     .dot-fit { color: #2563eb; font-weight: 700; }
     .dot-est { color: #047857; font-weight: 700; }
 
-    /* Account & Setup Drawer */
-    .backdrop {
-      display: none;
-      position: fixed; inset: 0;
-      background: rgba(15, 23, 42, 0.45);
-      backdrop-filter: blur(2px);
-      z-index: 40;
-    }
-    .backdrop.open { display: block; }
-    .drawer {
-      display: none;
-      position: fixed; top: 0; right: 0; bottom: 0;
+    /* Account & Setup Native Modal Drawer */
+    dialog.drawer {
+      position: fixed;
+      inset: 0 0 0 auto;
+      margin: 0;
       width: min(450px, 100vw);
+      max-width: 100vw;
+      height: 100dvh;
+      max-height: 100dvh;
       background: var(--surface);
+      border: none;
       border-left: 1px solid var(--border);
       padding: 1.4rem;
       overflow-y: auto;
-      z-index: 50;
+      color: var(--text);
       box-shadow: -12px 0 32px rgba(15, 23, 42, 0.14);
     }
-    .drawer.open { display: block; }
+    dialog.drawer:modal {
+      overscroll-behavior: contain;
+    }
+    dialog.drawer::backdrop {
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(2px);
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
     .drawer-head {
       display: flex; justify-content: space-between; align-items: center;
       border-bottom: 1px solid var(--border); padding-bottom: 0.85rem; margin-bottom: 1.25rem;
@@ -682,20 +754,7 @@ INDEX_HTML = """<!DOCTYPE html>
 <body>
   <header>
     <div class="brand">
-      <svg class="logo-svg" width="38" height="38" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-label="Orren pixel worm logo">
-        <rect x="7" y="4" width="2" height="2" fill="#007cc3"/>
-        <rect x="6" y="6" width="4" height="2" fill="#007cc3"/>
-        <rect x="5" y="8" width="6" height="2" fill="#007cc3"/>
-        <rect x="4" y="10" width="8" height="2" fill="#007cc3"/>
-        <rect x="3" y="12" width="10" height="2" fill="#005a8f"/>
-        <rect x="2" y="14" width="12" height="1" fill="#0f172a"/>
-        <rect x="7" y="7" width="2" height="3" fill="#22c55e"/>
-        <rect x="8" y="5" width="2" height="3" fill="#4ade80"/>
-        <rect x="9" y="3" width="3" height="3" fill="#4ade80"/>
-        <rect x="10" y="2" width="3" height="2" fill="#22c55e"/>
-        <rect x="10" y="2" width="3" height="1" fill="#ef4444"/>
-        <rect x="12" y="3" width="1" height="1" fill="#0f172a"/>
-      </svg>
+      <img class="logo-svg" src="/static/orren-logo.png" width="40" height="40" alt="Coach Orren pixel worm logo" />
       <div>
         <span class="brand-title">Cryptid Running's Coach: Orren</span>
         <span class="brand-sub">Everyone can be their own legend.</span>
@@ -704,7 +763,7 @@ INDEX_HTML = """<!DOCTYPE html>
     <div class="header-actions">
       <span id="garmin-api-check" class="api-check"><span class="status-dot"></span>Garmin</span>
       <span id="gemini-api-check" class="api-check"><span class="status-dot"></span>Gemini</span>
-      <span id="status-pill" class="pill clickable" onclick="toggleDrawer(true)"><span class="status-dot"></span>Login</span>
+      <button type="button" id="status-pill" class="pill clickable" onclick="toggleDrawer(true)"><span class="status-dot"></span>Login</button>
       <span id="auth0-controls" style="display:none; align-items:center; gap:0.4rem;"></span>
       <button id="setup-btn" class="secondary" onclick="toggleDrawer(true)">Account &amp; Setup</button>
     </div>
@@ -713,7 +772,7 @@ INDEX_HTML = """<!DOCTYPE html>
   <main>
     <section id="auth-gate-card" class="auth-gate-card" aria-label="Sign In to Coach Orren">
       <h1>Welcome to Coach Orren</h1>
-      <p>Sign in in one tap to sync your Garmin runs, sleep &amp; HRV recovery, and push structured workouts straight to your watch.</p>
+      <p>Sign-in in one tap to sync your Garmin runs, sleep &amp; HRV recovery, and push structured workouts straight to your watch.</p>
       <div id="auth-gate-actions"></div>
     </section>
 
@@ -795,27 +854,94 @@ INDEX_HTML = """<!DOCTYPE html>
       <details class="lib-card" id="cycles-card">
         <summary>Race Cycles &amp; Workout Calendar (A/B/C)</summary>
         <div class="lib-body">
-          <div id="cycle-pills" class="cycle-pills"></div>
-          <div class="cycle-bar">
-            <select id="cycle-select" onchange="renderSelectedCycle()"></select>
-            <span id="cycle-prio" class="prio-badge prio-A">A Race</span>
-            <span id="cycle-race-meta" style="font-size:0.8rem; color:var(--muted);"></span>
-            <button type="button" class="secondary" id="cycle-delete-btn" onclick="deleteSelectedCycle()" style="margin-left:auto; padding:0.25rem 0.6rem; font-size:0.74rem;">Remove</button>
-          </div>
-          <ul id="block-list" class="block-list"></ul>
-          <details style="margin-top:0.8rem;">
-            <summary style="font-size:0.83rem; color:var(--primary);">+ Add Training Cycle / Race</summary>
-            <div class="calc-row" style="margin-top:0.5rem;">
-              <input id="new-cycle-name" type="text" placeholder="Cycle / Race Name (e.g. Fall 50K)" style="flex:1; min-width:170px;" />
-              <select id="new-cycle-prio">
-                <option value="A">A Race (Full Build)</option>
-                <option value="B">B Race (Tune-Up)</option>
-                <option value="C">C Race (Fun / Standalone)</option>
-              </select>
-              <input id="new-cycle-date" type="date" />
-              <button type="button" onclick="addCycle()">Add</button>
+          <div id="cycle-empty-setup" class="race-setup-card" style="display:none;">
+            <h4>Set Up Your Race Schedule</h4>
+            <p>Add your upcoming A (goal), B (tune-up), or C (fun) races. Start typing a race name to auto-fill distance, website, and date.</p>
+            <div class="race-form-grid">
+              <div class="race-field">
+                <label for="setup-cycle-prio">Priority</label>
+                <select id="setup-cycle-prio">
+                  <option value="A">A Race (Full Build)</option>
+                  <option value="B">B Race (Tune-Up)</option>
+                  <option value="C">C Race (Fun / Standalone)</option>
+                </select>
+              </div>
+              <div class="race-field" style="grid-column: span 2; min-width: 220px;">
+                <label for="setup-cycle-name">Race Name</label>
+                <input id="setup-cycle-name" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="setup-race-suggestions" placeholder="Start typing a race (e.g. Chicago Marathon, 5K...)" autocomplete="off" oninput="lookupRaces(this.value, 'setup')" />
+                <div id="setup-race-suggestions" class="race-suggestions" role="listbox" aria-label="Race suggestions"></div>
+              </div>
+              <div class="race-field">
+                <label for="setup-cycle-distance">Distance</label>
+                <input id="setup-cycle-distance" type="text" list="race-distance-presets" placeholder="e.g. Half Marathon, 50K" />
+              </div>
+              <div class="race-field" style="grid-column: span 2; min-width: 220px;">
+                <label for="setup-cycle-url">Race Website</label>
+                <input id="setup-cycle-url" type="url" placeholder="https://..." />
+              </div>
+              <div class="race-field">
+                <label for="setup-cycle-date">Race Date</label>
+                <input id="setup-cycle-date" type="date" />
+              </div>
+              <div class="race-field">
+                <button type="button" onclick="addCycle('setup')">Save Race</button>
+              </div>
             </div>
-          </details>
+          </div>
+          <div id="cycle-active-view">
+            <div id="cycle-pills" class="cycle-pills"></div>
+            <div class="cycle-bar">
+              <select id="cycle-select" onchange="renderSelectedCycle()"></select>
+              <span id="cycle-prio" class="prio-badge prio-A">A Race</span>
+              <span id="cycle-race-meta" style="font-size:0.8rem; color:var(--muted);"></span>
+              <button type="button" class="secondary" id="cycle-delete-btn" onclick="deleteSelectedCycle()" style="margin-left:auto; padding:0.25rem 0.6rem; font-size:0.74rem;">Remove</button>
+            </div>
+            <ul id="block-list" class="block-list"></ul>
+            <details style="margin-top:0.8rem;">
+              <summary style="font-size:0.83rem; color:var(--primary);">+ Add Training Cycle / Race</summary>
+              <div class="race-form-grid" style="margin-top:0.5rem;">
+                <div class="race-field">
+                  <label for="new-cycle-prio">Priority</label>
+                  <select id="new-cycle-prio">
+                    <option value="A">A Race (Full Build)</option>
+                    <option value="B">B Race (Tune-Up)</option>
+                    <option value="C">C Race (Fun / Standalone)</option>
+                  </select>
+                </div>
+                <div class="race-field" style="grid-column: span 2; min-width: 200px;">
+                  <label for="new-cycle-name">Race Name</label>
+                  <input id="new-cycle-name" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="new-race-suggestions" placeholder="Start typing a race..." autocomplete="off" oninput="lookupRaces(this.value, 'new')" />
+                  <div id="new-race-suggestions" class="race-suggestions" role="listbox" aria-label="Race suggestions"></div>
+                </div>
+                <div class="race-field">
+                  <label for="new-cycle-distance">Distance</label>
+                  <input id="new-cycle-distance" type="text" list="race-distance-presets" placeholder="e.g. Marathon, 10K" />
+                </div>
+                <div class="race-field" style="grid-column: span 2; min-width: 200px;">
+                  <label for="new-cycle-url">Race Website</label>
+                  <input id="new-cycle-url" type="url" placeholder="https://..." />
+                </div>
+                <div class="race-field">
+                  <label for="new-cycle-date">Race Date</label>
+                  <input id="new-cycle-date" type="date" />
+                </div>
+                <div class="race-field">
+                  <button type="button" onclick="addCycle('new')">Add Race</button>
+                </div>
+              </div>
+            </details>
+          </div>
+          <datalist id="race-distance-presets">
+            <option value="Mile"></option>
+            <option value="5K"></option>
+            <option value="10K"></option>
+            <option value="Half Marathon"></option>
+            <option value="Marathon"></option>
+            <option value="50K"></option>
+            <option value="50 Mile"></option>
+            <option value="100K"></option>
+            <option value="100 Mile"></option>
+          </datalist>
         </div>
       </details>
 
@@ -902,11 +1028,10 @@ INDEX_HTML = """<!DOCTYPE html>
     </section>
   </main>
 
-  <div id="backdrop" class="backdrop" onclick="toggleDrawer(false)"></div>
-  <aside id="drawer" class="drawer" aria-label="Account and Setup">
+  <dialog id="drawer" class="drawer" closedby="any" aria-labelledby="drawer-title">
     <div class="drawer-head">
-      <h2>Account &amp; Setup</h2>
-      <button class="secondary" onclick="toggleDrawer(false)">Close</button>
+      <h2 id="drawer-title">Account &amp; Setup</h2>
+      <button type="button" class="secondary" onclick="toggleDrawer(false)">Close</button>
     </div>
 
     <div id="auth0-account-section" class="section" style="display:none;"></div>
@@ -930,7 +1055,7 @@ INDEX_HTML = """<!DOCTYPE html>
     <div class="section">
       <h3>2. Connect to Gemini (MCP URL &mdash; Unlimited)</h3>
       <span class="help" style="display:block; margin-bottom:0.5rem;">
-        Paste this URL into <strong>gemini.google.com &rarr; Settings &rarr; Connected Apps &rarr; Add a custom app</strong>.
+        Paste this URL into <strong>Gemini &gt; Menu &gt; More &gt; Customize &gt; Connectors &gt; (+) or Add</strong>.
         Uses your own Google account with <strong>zero message limits</strong>. Requires an <strong>https://</strong> URL.
       </span>
       <div class="mcp-row">
@@ -957,7 +1082,7 @@ INDEX_HTML = """<!DOCTYPE html>
       <div class="field">
         <label for="athlete-profile">Goals, HR Zones &amp; Weekly Schedule Anchors</label>
         <span class="help">Paste your race goals, LTHR/zones, PRs, and weekly run clubs so every coaching skill remembers your context.</span>
-        <textarea id="athlete-profile" rows="4" placeholder="A Goal: Boston Marathon...&#10;LTHR: 173 bpm...&#10;Tue 6PM Run Club, Sun AM Umstead..."></textarea>
+        <textarea id="athlete-profile" rows="4" placeholder="A Goal: Half Marathon...&#10;LTHR: 168 bpm...&#10;Tue 6PM Run Club, Sun AM Long Run..."></textarea>
       </div>
       <button onclick="saveProfile()">Save Coaching Profile</button>
       <div id="profile-status" class="msg"></div>
@@ -1036,7 +1161,7 @@ INDEX_HTML = """<!DOCTYPE html>
       <span class="help" style="display:block; margin-top:0.25rem;">Aggregated counts only — no emails, user IDs, or raw prompts.</span>
       <div id="owner-telemetry-body" class="help" style="margin-top:0.5rem;">Click Refresh to load signals.</div>
     </div>
-  </aside>
+  </dialog>
 
   <script>
     let activeSkillId = null;
@@ -1127,9 +1252,34 @@ INDEX_HTML = """<!DOCTYPE html>
 
     document.getElementById('mcp-url').textContent = window.location.origin + '/mcp';
 
+    function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+      const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? (options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs))
+        : options.signal;
+      return fetch(url, { ...options, signal });
+    }
+
     function toggleDrawer(open) {
-      document.getElementById('drawer').classList.toggle('open', open);
-      document.getElementById('backdrop').classList.toggle('open', open);
+      const drawer = document.getElementById('drawer');
+      if (!drawer) return;
+      if (open) {
+        if (!drawer.open) drawer.showModal();
+      } else {
+        if (drawer.open) drawer.close();
+      }
+    }
+
+    // Progressive-enhancement fallback for click-outside dismiss on browsers without <dialog closedby="any">
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      const outside = (e, dialog) => {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+        let pressedOutside = false;
+        dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, dialog); });
+        dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, dialog)) dialog.close(); });
+      }
     }
 
     function copyMcpUrl() {
@@ -1222,8 +1372,8 @@ INDEX_HTML = """<!DOCTYPE html>
           auth0Sec.innerHTML = `<h3>Account (Signed In)</h3><div style="font-size:0.86rem; color:var(--text); margin-bottom:0.6rem;"><strong>${escapeHtml(label)}</strong>${u.email ? ' &bull; ' + escapeHtml(u.email) : ''}</div><div style="display:flex; gap:0.5rem;"><a href="/profile" class="secondary" style="text-decoration:none; display:inline-block; padding:0.42rem 0.85rem; border:1px solid var(--border-strong); border-radius:9px; font-size:0.84rem; font-weight:600; color:var(--text);">Profile</a><button type="button" class="secondary" onclick="window.location.href='/logout'">Log Out</button></div>`;
         }
       } else {
-        if (auth0Ctrl) { auth0Ctrl.style.display = 'none'; auth0Ctrl.innerHTML = ''; }
-        if (auth0Sec) { auth0Sec.style.display = 'none'; auth0Sec.innerHTML = ''; }
+        if (auth0Ctrl) { auth0Ctrl.style.display = 'none'; auth0Ctrl.replaceChildren(); }
+        if (auth0Sec) { auth0Sec.style.display = 'none'; auth0Sec.replaceChildren(); }
       }
 
       pill.classList.toggle('synced', garminOk);
@@ -1273,7 +1423,7 @@ INDEX_HTML = """<!DOCTYPE html>
       const card = document.getElementById('debrief-card');
       if (!card) return;
       try {
-        const res = await fetch('/api/debrief/latest');
+        const res = await fetchWithTimeout('/api/debrief/latest', {}, 15000);
         if (!res.ok) { card.classList.remove('visible'); return; }
         const d = await res.json();
         if (!d || !d.available) { card.classList.remove('visible'); return; }
@@ -1370,7 +1520,7 @@ INDEX_HTML = """<!DOCTYPE html>
       const box = document.getElementById('death-clock');
       if (!prefs.deathclock) {
         box.classList.remove('visible');
-        box.innerHTML = '';
+        box.replaceChildren();
         return;
       }
       const age = prefs.age || 35;
@@ -1447,7 +1597,7 @@ INDEX_HTML = """<!DOCTYPE html>
 
     async function loadRunnerProfile() {
       try {
-        const res = await fetch('/api/runner-profile?limit=100');
+        const res = await fetchWithTimeout('/api/runner-profile?limit=100', {}, 20000);
         if (!res.ok) return;
         const p = await res.json();
         if (p.error || !p.total_runs) return;
@@ -1529,7 +1679,7 @@ INDEX_HTML = """<!DOCTYPE html>
 
     async function loadCycles() {
       try {
-        const res = await fetch('/api/cycles');
+        const res = await fetchWithTimeout('/api/cycles', {}, 12000);
         if (!res.ok) return;
         const d = await res.json();
         cyclesCache = d.cycles || [];
@@ -1539,7 +1689,92 @@ INDEX_HTML = """<!DOCTYPE html>
       } catch (_) {}
     }
 
+    let raceLookupTimers = {};
+
+    async function lookupRaces(query, prefix) {
+      const box = document.getElementById(`${prefix}-race-suggestions`);
+      const inp = document.getElementById(`${prefix}-cycle-name`);
+      if (!box) return;
+      clearTimeout(raceLookupTimers[prefix]);
+      const q = (query || '').trim();
+      if (q.length < 2) {
+        box.style.display = 'none';
+        box.replaceChildren();
+        if (inp) inp.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      raceLookupTimers[prefix] = setTimeout(async () => {
+        try {
+          const res = await fetchWithTimeout(`/api/race-lookup?q=${encodeURIComponent(q)}`, {}, 8000);
+          if (!res.ok) return;
+          const d = await res.json();
+          const items = d.results || [];
+          if (!items.length) {
+            box.style.display = 'none';
+            box.replaceChildren();
+            if (inp) inp.setAttribute('aria-expanded', 'false');
+            return;
+          }
+          box.innerHTML = items.map((r, i) => `
+            <div class="race-suggestion-item" role="option" tabindex="-1" data-idx="${i}">
+              <div><strong>${escapeHtml(r.name)}</strong>${r.distance ? ` &middot; ${escapeHtml(r.distance)}` : ''}</div>
+              <div class="race-suggestion-meta">${escapeHtml(r.race_date || '')}${r.location ? ' &bull; ' + escapeHtml(r.location) : ''}</div>
+            </div>
+          `).join('');
+          box.querySelectorAll('.race-suggestion-item').forEach(el => {
+            el.addEventListener('click', () => {
+              const r = items[Number(el.dataset.idx)];
+              if (!r) return;
+              if (inp) {
+                inp.value = r.name || '';
+                inp.setAttribute('aria-expanded', 'false');
+              }
+              if (r.distance) document.getElementById(`${prefix}-cycle-distance`).value = r.distance;
+              if (r.website_url) document.getElementById(`${prefix}-cycle-url`).value = r.website_url;
+              if (r.race_date) document.getElementById(`${prefix}-cycle-date`).value = r.race_date;
+              box.style.display = 'none';
+            });
+          });
+          box.style.display = 'block';
+          if (inp) inp.setAttribute('aria-expanded', 'true');
+        } catch (_) {}
+      }, 150);
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        ['setup', 'new'].forEach(prefix => {
+          const box = document.getElementById(`${prefix}-race-suggestions`);
+          const inp = document.getElementById(`${prefix}-cycle-name`);
+          if (box) box.style.display = 'none';
+          if (inp) inp.setAttribute('aria-expanded', 'false');
+        });
+      }
+    });
+
+    document.addEventListener('click', (e) => {
+      ['setup', 'new'].forEach(prefix => {
+        const box = document.getElementById(`${prefix}-race-suggestions`);
+        const inp = document.getElementById(`${prefix}-cycle-name`);
+        if (box && inp && !box.contains(e.target) && e.target !== inp) {
+          box.style.display = 'none';
+          inp.setAttribute('aria-expanded', 'false');
+        }
+      });
+    });
+
     function renderSelectedCycle() {
+      const emptyEl = document.getElementById('cycle-empty-setup');
+      const activeEl = document.getElementById('cycle-active-view');
+      if (!cyclesCache.length) {
+        if (emptyEl) emptyEl.style.display = 'block';
+        if (activeEl) activeEl.style.display = 'none';
+        document.getElementById('block-list').replaceChildren();
+        return;
+      }
+      if (emptyEl) emptyEl.style.display = 'none';
+      if (activeEl) activeEl.style.display = 'block';
+
       const idx = parseInt(document.getElementById('cycle-select').value, 10) || 0;
       const c = cyclesCache[idx];
       const pillsEl = document.getElementById('cycle-pills');
@@ -1549,16 +1784,22 @@ INDEX_HTML = """<!DOCTYPE html>
         ).join('');
       }
       if (!c) {
-        document.getElementById('block-list').innerHTML = '';
+        document.getElementById('block-list').replaceChildren();
         return;
       }
       const badge = document.getElementById('cycle-prio');
       badge.className = 'prio-badge prio-' + (c.priority || 'A');
       badge.textContent = c.priority === 'A' ? 'A Race — Full Build' : (c.priority === 'B' ? 'B Race — Tune-Up' : 'C Race — Standalone');
-      document.getElementById('cycle-race-meta').textContent = c.race_date ? `Target: ${c.race_date}${daysUntilDate(c.race_date)}` : '';
+      const metaParts = [];
+      if (c.distance) metaParts.push(escapeHtml(c.distance));
+      if (c.race_date) metaParts.push(`Target: ${escapeHtml(c.race_date)}${escapeHtml(daysUntilDate(c.race_date))}`);
+      if (c.website_url && new RegExp('^https?://', 'i').test(c.website_url)) {
+        metaParts.push(`<a href="${escapeHtml(c.website_url)}" target="_blank" rel="noopener noreferrer" style="color:var(--primary); text-decoration:underline;">Website</a>`);
+      }
+      document.getElementById('cycle-race-meta').innerHTML = metaParts.join(' &bull; ');
 
       const blockList = document.getElementById('block-list');
-      blockList.innerHTML = '';
+      blockList.replaceChildren();
       for (const b of (c.blocks || [])) {
         const li = document.createElement('li');
         li.className = 'block-item';
@@ -1606,10 +1847,17 @@ INDEX_HTML = """<!DOCTYPE html>
       await loadCycles();
     }
 
-    async function addCycle() {
-      const name = document.getElementById('new-cycle-name').value.trim();
-      const priority = document.getElementById('new-cycle-prio').value;
-      const race_date = document.getElementById('new-cycle-date').value || null;
+    async function addCycle(prefix = 'new') {
+      const nameEl = document.getElementById(`${prefix}-cycle-name`);
+      const prioEl = document.getElementById(`${prefix}-cycle-prio`);
+      const distEl = document.getElementById(`${prefix}-cycle-distance`);
+      const urlEl = document.getElementById(`${prefix}-cycle-url`);
+      const dateEl = document.getElementById(`${prefix}-cycle-date`);
+      const name = (nameEl && nameEl.value || '').trim();
+      const priority = (prioEl && prioEl.value) || 'A';
+      const distance = (distEl && distEl.value || '').trim() || null;
+      const website_url = (urlEl && urlEl.value || '').trim() || null;
+      const race_date = (dateEl && dateEl.value) || null;
       if (!name) return;
       const starterSession = {
         id: 'starter-session-1',
@@ -1641,9 +1889,12 @@ INDEX_HTML = """<!DOCTYPE html>
       await fetch('/api/cycles', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ name, priority, race_date, blocks })
+        body: JSON.stringify({ name, priority, distance, website_url, race_date, blocks })
       });
-      document.getElementById('new-cycle-name').value = '';
+      if (nameEl) nameEl.value = '';
+      if (distEl) distEl.value = '';
+      if (urlEl) urlEl.value = '';
+      if (dateEl) dateEl.value = '';
       await loadCycles();
       document.getElementById('cycle-select').value = String(cyclesCache.length - 1);
       renderSelectedCycle();
@@ -1872,7 +2123,7 @@ INDEX_HTML = """<!DOCTYPE html>
       const box = document.getElementById('coach-reply');
       try {
         const tone = getTonePrefs();
-        const res = await fetch('/api/coach', {
+        const res = await fetchWithTimeout('/api/coach', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
@@ -2482,188 +2733,50 @@ def create_web_app(
             return True
         return False
 
-    DEFAULT_CYCLES = [
-        {
-            "id": "spring-2027-marathon",
-            "name": "Spring 2027 — Boston Marathon",
-            "priority": "A",
-            "race_date": "2027-04-17",
-            "blocks": [
-                {
-                    "name": "Block 1: Base & Safe Ramp",
-                    "weeks": "Weeks 1–4 (Dec–Jan)",
-                    "focus": "Ramp 40 -> 65 mi/wk, 2x sub-threshold, HR-paced trail long runs",
-                    "target": "40–65 mi/wk",
-                    "sessions": [
-                        {
-                            "id": "b1-sub-t",
-                            "day": "Tue",
-                            "title": "Sub-Threshold 3x6 min",
-                            "summary": "15m warmup + 3x(6m @ 158–164 bpm / 90s easy) + 10m cooldown",
-                            "workout": {
-                                "name": "Sub-Threshold 3x6min",
-                                "sport": "running",
-                                "steps": [
-                                    {"kind": "step", "step_type": "warmup", "end_condition": "time", "duration_seconds": 900, "target_type": "no_target"},
-                                    {"kind": "repeat", "iterations": 3, "steps": [
-                                        {"kind": "step", "step_type": "interval", "end_condition": "time", "duration_seconds": 360, "target_type": "heart_rate_range", "target_min": 158, "target_max": 164},
-                                        {"kind": "step", "step_type": "recovery", "end_condition": "time", "duration_seconds": 90, "target_type": "no_target"},
-                                    ]},
-                                    {"kind": "step", "step_type": "cooldown", "end_condition": "time", "duration_seconds": 600, "target_type": "no_target"},
-                                ],
-                            },
-                        },
-                        {
-                            "id": "b1-long-hr",
-                            "day": "Sun",
-                            "title": "HR-Paced Aerobic Long Run",
-                            "summary": "90m steady Zone 2 aerobic endurance",
-                            "workout": {
-                                "name": "Aerobic Long Run 90m",
-                                "sport": "running",
-                                "steps": [
-                                    {"kind": "step", "step_type": "interval", "end_condition": "time", "duration_seconds": 5400, "target_type": "heart_rate_zone", "target_zone": 2},
-                                ],
-                            },
-                        },
-                    ],
-                },
-                {
-                    "name": "Block 2: Sub-Threshold & B-Race 5K",
-                    "weeks": "Weeks 5–11 (Jan–Mar)",
-                    "focus": "Sustained sub-threshold + strides + Bond Brothers 5K (B Race, Mar 6)",
-                    "target": "60–65 mi/wk",
-                    "sessions": [
-                        {
-                            "id": "b2-cruise",
-                            "day": "Thu",
-                            "title": "Cruise Threshold 4x8 min",
-                            "summary": "15m warmup + 4x(8m @ 160–166 bpm / 90s easy) + 10m cooldown",
-                            "workout": {
-                                "name": "Cruise Threshold 4x8min",
-                                "sport": "running",
-                                "steps": [
-                                    {"kind": "step", "step_type": "warmup", "end_condition": "time", "duration_seconds": 900, "target_type": "no_target"},
-                                    {"kind": "repeat", "iterations": 4, "steps": [
-                                        {"kind": "step", "step_type": "interval", "end_condition": "time", "duration_seconds": 480, "target_type": "heart_rate_range", "target_min": 160, "target_max": 166},
-                                        {"kind": "step", "step_type": "recovery", "end_condition": "time", "duration_seconds": 90, "target_type": "no_target"},
-                                    ]},
-                                    {"kind": "step", "step_type": "cooldown", "end_condition": "time", "duration_seconds": 600, "target_type": "no_target"},
-                                ],
-                            },
-                        },
-                    ],
-                },
-                {
-                    "name": "Block 3: Marathon-Specific Blocks",
-                    "weeks": "Weeks 12–15 (Mar–Apr)",
-                    "focus": "2x6 mi MP, 6x5K MP, 3x15 min LT",
-                    "target": "60–65 mi/wk",
-                    "sessions": [
-                        {
-                            "id": "b3-mp-lt",
-                            "day": "Wed",
-                            "title": "LT Blocks 3x15 min",
-                            "summary": "15m warmup + 3x(15m @ 162–168 bpm / 3m easy) + 10m cooldown",
-                            "workout": {
-                                "name": "LT Blocks 3x15min",
-                                "sport": "running",
-                                "steps": [
-                                    {"kind": "step", "step_type": "warmup", "end_condition": "time", "duration_seconds": 900, "target_type": "no_target"},
-                                    {"kind": "repeat", "iterations": 3, "steps": [
-                                        {"kind": "step", "step_type": "interval", "end_condition": "time", "duration_seconds": 900, "target_type": "heart_rate_range", "target_min": 162, "target_max": 168},
-                                        {"kind": "step", "step_type": "recovery", "end_condition": "time", "duration_seconds": 180, "target_type": "no_target"},
-                                    ]},
-                                    {"kind": "step", "step_type": "cooldown", "end_condition": "time", "duration_seconds": 600, "target_type": "no_target"},
-                                ],
-                            },
-                        },
-                    ],
-                },
-                {
-                    "name": "Block 4: Clean 12–14 Day Taper",
-                    "weeks": "Weeks 16–17 (Apr)",
-                    "focus": "Protect freshness — no all-out long efforts inside 14 days",
-                    "target": "35–45 mi/wk",
-                    "sessions": [
-                        {
-                            "id": "b4-sharpen",
-                            "day": "Tue",
-                            "title": "Taper Sharpen 4x3 min",
-                            "summary": "15m easy + 4x(3m smooth MP / 2m jog) + 10m cooldown",
-                            "workout": {
-                                "name": "Taper Sharpen 4x3min",
-                                "sport": "running",
-                                "steps": [
-                                    {"kind": "step", "step_type": "warmup", "end_condition": "time", "duration_seconds": 900, "target_type": "heart_rate_zone", "target_zone": 2},
-                                    {"kind": "repeat", "iterations": 4, "steps": [
-                                        {"kind": "step", "step_type": "interval", "end_condition": "time", "duration_seconds": 180, "target_type": "heart_rate_zone", "target_zone": 3},
-                                        {"kind": "step", "step_type": "recovery", "end_condition": "time", "duration_seconds": 120, "target_type": "no_target"},
-                                    ]},
-                                    {"kind": "step", "step_type": "cooldown", "end_condition": "time", "duration_seconds": 600, "target_type": "no_target"},
-                                ],
-                            },
-                        },
-                    ],
-                },
-            ],
-        },
-        {
-            "id": "summer-2027-mile",
-            "name": "Summer 2027 — Best Mile Block",
-            "priority": "C",
-            "race_date": "2027-08-15",
-            "blocks": [
-                {
-                    "name": "Post-Marathon Recovery",
-                    "weeks": "Weeks 1–3 (May)",
-                    "focus": "Easy aerobic jogging, zero pressure, restore legs",
-                    "target": "25–35 mi/wk",
-                    "sessions": [
-                        {
-                            "id": "m1-easy",
-                            "day": "Wed",
-                            "title": "Easy Recovery Jog",
-                            "summary": "35m relaxed Zone 1–2 shakeout",
-                            "workout": {
-                                "name": "Recovery Jog 35m",
-                                "sport": "running",
-                                "steps": [
-                                    {"kind": "step", "step_type": "interval", "end_condition": "time", "duration_seconds": 2100, "target_type": "heart_rate_zone", "target_zone": 1},
-                                ],
-                            },
-                        },
-                    ],
-                },
-                {
-                    "name": "Speed & Mile Economy",
-                    "weeks": "Weeks 4–12 (Jun–Aug)",
-                    "focus": "Short track reps (200m–800m), strides, sub-threshold maintenance",
-                    "target": "40–50 mi/wk",
-                    "sessions": [
-                        {
-                            "id": "m2-400s",
-                            "day": "Thu",
-                            "title": "Track 8x400m Rhythm",
-                            "summary": "15m warmup + 8x(400m quick / 90s jog) + 10m cooldown",
-                            "workout": {
-                                "name": "Track 8x400m",
-                                "sport": "running",
-                                "steps": [
-                                    {"kind": "step", "step_type": "warmup", "end_condition": "time", "duration_seconds": 900, "target_type": "no_target"},
-                                    {"kind": "repeat", "iterations": 8, "steps": [
-                                        {"kind": "step", "step_type": "interval", "end_condition": "distance", "distance_meters": 400, "target_type": "no_target"},
-                                        {"kind": "step", "step_type": "recovery", "end_condition": "time", "duration_seconds": 90, "target_type": "no_target"},
-                                    ]},
-                                    {"kind": "step", "step_type": "cooldown", "end_condition": "time", "duration_seconds": 600, "target_type": "no_target"},
-                                ],
-                            },
-                        },
-                    ],
-                },
-            ],
-        },
+    DEFAULT_CYCLES: list[dict[str, Any]] = []
+
+    POPULAR_RACES: list[dict[str, str]] = [
+        {"name": "Boston Marathon", "distance": "Marathon", "website_url": "https://www.baa.org/races/boston-marathon", "location": "Boston, MA", "race_date": "2027-04-19"},
+        {"name": "Chicago Marathon", "distance": "Marathon", "website_url": "https://www.chicagomarathon.com", "location": "Chicago, IL", "race_date": "2027-10-10"},
+        {"name": "New York City Marathon", "distance": "Marathon", "website_url": "https://www.nyrr.org/tcsnycmarathon", "location": "New York, NY", "race_date": "2027-11-07"},
+        {"name": "Berlin Marathon", "distance": "Marathon", "website_url": "https://www.bmw-berlin-marathon.com", "location": "Berlin, DE", "race_date": "2027-09-26"},
+        {"name": "London Marathon", "distance": "Marathon", "website_url": "https://www.londonmarathonevents.co.uk/london-marathon", "location": "London, UK", "race_date": "2027-04-25"},
+        {"name": "Tokyo Marathon", "distance": "Marathon", "website_url": "https://www.marathon.tokyo", "location": "Tokyo, JP", "race_date": "2027-03-07"},
+        {"name": "Marine Corps Marathon", "distance": "Marathon", "website_url": "https://www.marinemarathon.com", "location": "Arlington, VA", "race_date": "2027-10-31"},
+        {"name": "Philadelphia Marathon", "distance": "Marathon", "website_url": "https://www.philadelphiamarathon.com", "location": "Philadelphia, PA", "race_date": "2027-11-21"},
+        {"name": "Richmond Marathon", "distance": "Marathon", "website_url": "https://www.richmondmarathon.org", "location": "Richmond, VA", "race_date": "2027-11-13"},
+        {"name": "Houston Marathon", "distance": "Marathon", "website_url": "https://www.chevronhoustonmarathon.com", "location": "Houston, TX", "race_date": "2027-01-17"},
+        {"name": "Grandma's Marathon", "distance": "Marathon", "website_url": "https://grandmasmarathon.com", "location": "Duluth, MN", "race_date": "2027-06-19"},
+        {"name": "Twin Cities Marathon", "distance": "Marathon", "website_url": "https://www.tcmevents.org", "location": "Minneapolis, MN", "race_date": "2027-10-03"},
+        {"name": "California International Marathon (CIM)", "distance": "Marathon", "website_url": "https://runsra.org/california-international-marathon", "location": "Sacramento, CA", "race_date": "2027-12-05"},
+        {"name": "Eugene Marathon", "distance": "Marathon", "website_url": "https://www.eugenemarathon.com", "location": "Eugene, OR", "race_date": "2027-04-25"},
+        {"name": "NYC Half Marathon", "distance": "Half Marathon", "website_url": "https://www.nyrr.org/races/unitedairlinesnychalf", "location": "New York, NY", "race_date": "2027-03-21"},
+        {"name": "Brooklyn Half Marathon", "distance": "Half Marathon", "website_url": "https://www.nyrr.org/races/rbcbrooklynhalf", "location": "Brooklyn, NY", "race_date": "2027-05-15"},
+        {"name": "City of Oaks Marathon", "distance": "Marathon", "website_url": "https://www.cityofoaksmarathon.com", "location": "Raleigh, NC", "race_date": "2027-11-07"},
+        {"name": "Charlotte Marathon", "distance": "Marathon", "website_url": "https://runcharlotte.com", "location": "Charlotte, NC", "race_date": "2027-11-13"},
+        {"name": "Western States 100", "distance": "100 Mile", "website_url": "https://www.wser.org", "location": "Olympic Valley, CA", "race_date": "2027-06-26"},
+        {"name": "UTMB Mont-Blanc", "distance": "100 Mile", "website_url": "https://montblanc.utmb.world", "location": "Chamonix, FR", "race_date": "2027-08-27"},
+        {"name": "Leadville Trail 100 Run", "distance": "100 Mile", "website_url": "https://www.leadvilleraceseries.com", "location": "Leadville, CO", "race_date": "2027-08-21"},
+        {"name": "Black Canyon 100K", "distance": "100K", "website_url": "https://www.aravaiparunning.com/black-canyon-ultras", "location": "Mayer, AZ", "race_date": "2027-02-13"},
+        {"name": "Javelina Jundred", "distance": "100 Mile", "website_url": "https://www.aravaiparunning.com/javelina-jundred", "location": "Fountain Hills, AZ", "race_date": "2027-10-30"},
+        {"name": "Peachtree Road Race 10K", "distance": "10K", "website_url": "https://www.atlantatrackclub.org/peachtree", "location": "Atlanta, GA", "race_date": "2027-07-04"},
+        {"name": "Cooper River Bridge Run 10K", "distance": "10K", "website_url": "https://bridgerun.com", "location": "Charleston, SC", "race_date": "2027-04-03"},
+        {"name": "BolderBOULDER 10K", "distance": "10K", "website_url": "https://www.bolderboulder.com", "location": "Boulder, CO", "race_date": "2027-05-31"},
     ]
+
+    async def race_lookup_endpoint(request: Request) -> JSONResponse:
+        q = str(request.query_params.get("q") or "").strip().lower()
+        if len(q) < 2:
+            return JSONResponse({"results": []})
+        terms = q.split()
+        scored: list[tuple[int, dict[str, str]]] = []
+        for race in POPULAR_RACES:
+            haystack = f"{race['name']} {race['distance']} {race.get('location', '')}".lower()
+            if all(t in haystack for t in terms):
+                score = 2 if race["name"].lower().startswith(q) else 1
+                scored.append((score, race))
+        scored.sort(key=lambda item: (-item[0], item[1]["name"]))
+        return JSONResponse({"results": [r for _, r in scored[:8]]})
 
     async def get_cycles(request: Request) -> JSONResponse:
         user_id = await _resolve_user_id(request)
@@ -2695,6 +2808,8 @@ def create_web_app(
             "id": cycle_id,
             "name": name,
             "priority": str(body.get("priority") or "A").upper()[:1],
+            "distance": str(body.get("distance") or "").strip() or None,
+            "website_url": str(body.get("website_url") or "").strip() or None,
             "race_date": body.get("race_date") or None,
             "blocks": body.get("blocks") or [],
         }
@@ -3045,8 +3160,8 @@ def create_web_app(
             acts_data = acts.get("data") if isinstance(acts, dict) else None
             if isinstance(acts_data, list):
                 context_payload["activities"] = acts_data
-        except Exception:
-            pass
+        except Exception as exc:
+            context_payload["garmin_fetch_error"] = str(exc)
 
         today_str = datetime.now(timezone.utc).date().isoformat()
         try:
@@ -3203,8 +3318,22 @@ def create_web_app(
             days = 7
         return JSONResponse(store.summarize_admin_telemetry(days=days))
 
+    _LOGO_PATH = Path(__file__).with_name("static") / "orren-logo.png"
+    _LOGO_BYTES = _LOGO_PATH.read_bytes() if _LOGO_PATH.exists() else b""
+
+    async def logo_asset(_request: Request) -> Response:
+        if not _LOGO_BYTES:
+            return Response(status_code=404)
+        return Response(
+            _LOGO_BYTES,
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
     routes = [
         Route("/", index, methods=["GET"]),
+        Route("/static/orren-logo.png", logo_asset, methods=["GET"]),
+        Route("/favicon.ico", logo_asset, methods=["GET"]),
         Route("/login", login_route, methods=["GET"]),
         Route("/callback", callback_route, methods=["GET"]),
         Route("/logout", logout_route, methods=["GET"]),
@@ -3217,6 +3346,7 @@ def create_web_app(
         Route("/api/runner-profile", runner_profile_endpoint, methods=["GET"]),
         Route("/api/cycles", get_cycles, methods=["GET"]),
         Route("/api/cycles", save_cycle, methods=["POST"]),
+        Route("/api/race-lookup", race_lookup_endpoint, methods=["GET"]),
         Route("/api/cycles/{cycle_id}", delete_cycle, methods=["DELETE"]),
         Route("/api/cycles/{cycle_id}/sessions", add_cycle_session, methods=["POST"]),
         Route("/api/skills", skills_endpoint, methods=["GET"]),

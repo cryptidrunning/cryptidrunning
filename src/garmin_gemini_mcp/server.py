@@ -1,4 +1,4 @@
-"""MCPServer ('garmin-connect') wiring per-user GarminConnector tools with Auth0 / Local OAuth 2.1 and Code Mode."""
+"""MCPServer ('Coach Orren') wiring per-user GarminConnector tools with Auth0 / Local OAuth 2.1 and Code Mode."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def create_mcp_server(
     public_url: str | None = None,
     allowed_hosts: list[str] | None = None,
 ) -> tuple[MCPServer, TransportSecuritySettings]:
-    """Build and configure the `garmin-connect` MCPServer and its TransportSecuritySettings.
+    """Build and configure the `Coach Orren` MCPServer and its TransportSecuritySettings.
 
     When `code_mode=True` (or `MCP_CODE_MODE=true`), exposes only 2 compact Code Mode tools
     (`search_garmin_tools` and `execute_garmin_batch`) to cut schema tokens ~85% and batch
@@ -73,7 +73,7 @@ def create_mcp_server(
         )
         server_kwargs["auth"] = build_local_auth_settings(public_url=effective_public_url)
 
-    mcp = MCPServer("garmin-connect", **server_kwargs)
+    mcp = MCPServer("Coach Orren", **server_kwargs)
 
     def _current_user_id() -> str | None:
         tok = get_access_token()

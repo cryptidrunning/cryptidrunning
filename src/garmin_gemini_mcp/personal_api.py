@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 import json
 import ssl
+import threading
 import time
+import hashlib
 from typing import Any
 
 import certifi
@@ -19,6 +21,22 @@ except ImportError:  # pragma: no cover
 BASE_URL = "https://personal.connectapi.garmin.com"
 TOKEN_ENDPOINT = "/personalapitoken-service/personal-api/personal-api-key/token"
 DEFAULT_TTL_SECONDS = 23 * 3600
+
+# Process-wide JWT cache keyed by SHA-256 hash of the Personal API key so every
+# short-lived GarminPersonalAPIClient instance reuses the 24-hour JWT instead of
+# hitting Garmin's token endpoint on every HTTP request (which triggers HTTP 429).
+_JWT_CACHE: dict[str, tuple[str, float]] = {}
+_JWT_CACHE_LOCK = threading.Lock()
+
+
+def _cache_key_for_api_key(api_key: str) -> str:
+    return hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+
+
+def clear_jwt_cache() -> None:
+    """Clear the process-wide Garmin Personal API JWT cache (primarily for tests)."""
+    with _JWT_CACHE_LOCK:
+        _JWT_CACHE.clear()
 
 
 def _build_ssl_context() -> ssl.SSLContext:
@@ -69,6 +87,7 @@ class GarminPersonalAPIClient:
         if not api_key or not api_key.strip():
             raise ValueError("GARMIN_PERSONAL_API_KEY is required")
         self._api_key = api_key.strip()
+        self._cache_key = _cache_key_for_api_key(self._api_key)
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout
         self._owns_client = client is None
@@ -79,6 +98,10 @@ class GarminPersonalAPIClient:
         )
         self._jwt_token: str | None = None
         self._jwt_expires_at: float = 0.0
+        with _JWT_CACHE_LOCK:
+            cached = _JWT_CACHE.get(self._cache_key)
+            if cached and time.time() < (cached[1] - 60):
+                self._jwt_token, self._jwt_expires_at = cached
 
     def close(self) -> None:
         """Close the underlying HTTP client if owned by this instance."""
@@ -94,39 +117,47 @@ class GarminPersonalAPIClient:
     def _is_token_valid(self) -> bool:
         return bool(self._jwt_token) and time.time() < (self._jwt_expires_at - 60)
 
-    def refresh_token(self) -> str:
-        """Exchange the Personal API key for a 24-hour JWT bearer token."""
-        resp = self._client.post(
-            TOKEN_ENDPOINT,
-            headers={"Authorization": f"ApiKey {self._api_key}"},
-        )
-        if resp.status_code >= 400:
-            raise GarminPersonalAPIError(
-                f"Failed to exchange Personal API key for JWT: HTTP {resp.status_code} - {resp.text}",
-                status_code=resp.status_code,
-            )
+    def refresh_token(self, *, force: bool = False) -> str:
+        """Exchange the Personal API key for a 24-hour JWT bearer token (cached per key)."""
+        with _JWT_CACHE_LOCK:
+            if not force:
+                cached = _JWT_CACHE.get(self._cache_key)
+                if cached and time.time() < (cached[1] - 60):
+                    self._jwt_token, self._jwt_expires_at = cached
+                    return cached[0]
 
-        token: str
-        content_type = resp.headers.get("content-type", "")
-        text = resp.text.strip()
-        if "application/json" in content_type or text.startswith("{") or text.startswith('"'):
-            parsed = resp.json()
-            if isinstance(parsed, str):
-                token = parsed.strip()
-            elif isinstance(parsed, dict):
-                token = str(parsed.get("access_token") or parsed.get("token") or "").strip()
+            resp = self._client.post(
+                TOKEN_ENDPOINT,
+                headers={"Authorization": f"ApiKey {self._api_key}"},
+            )
+            if resp.status_code >= 400:
+                raise GarminPersonalAPIError(
+                    f"Failed to exchange Personal API key for JWT: HTTP {resp.status_code} - {resp.text}",
+                    status_code=resp.status_code,
+                )
+
+            token: str
+            content_type = resp.headers.get("content-type", "")
+            text = resp.text.strip()
+            if "application/json" in content_type or text.startswith("{") or text.startswith('"'):
+                parsed = resp.json()
+                if isinstance(parsed, str):
+                    token = parsed.strip()
+                elif isinstance(parsed, dict):
+                    token = str(parsed.get("access_token") or parsed.get("token") or "").strip()
+                else:
+                    token = text.strip('"')
             else:
                 token = text.strip('"')
-        else:
-            token = text.strip('"')
 
-        if not token:
-            raise GarminPersonalAPIError("Empty JWT returned by Garmin Personal API token endpoint")
+            if not token:
+                raise GarminPersonalAPIError("Empty JWT returned by Garmin Personal API token endpoint")
 
-        self._jwt_token = token
-        jwt_exp = _extract_jwt_exp(token)
-        self._jwt_expires_at = jwt_exp if jwt_exp is not None else (time.time() + DEFAULT_TTL_SECONDS)
-        return token
+            self._jwt_token = token
+            jwt_exp = _extract_jwt_exp(token)
+            self._jwt_expires_at = jwt_exp if jwt_exp is not None else (time.time() + DEFAULT_TTL_SECONDS)
+            _JWT_CACHE[self._cache_key] = (self._jwt_token, self._jwt_expires_at)
+            return token
 
     def _get_token(self) -> str:
         if not self._is_token_valid():
@@ -147,7 +178,7 @@ class GarminPersonalAPIClient:
         resp = self._client.request(method, path, params=params, headers=headers)
 
         if resp.status_code == 401:
-            token = self.refresh_token()
+            token = self.refresh_token(force=True)
             headers["Authorization"] = f"Bearer {token}"
             resp = self._client.request(method, path, params=params, headers=headers)
 
