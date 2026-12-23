@@ -30,6 +30,7 @@
 | File | What It's For | When NOT to Load |
 | :--- | :--- | :--- |
 | [core/2-principles/token-efficiency.md](./core/2-principles/token-efficiency.md) | Cut AI token burn (fresh sessions, Code Mode, progressive disclosure, model tiering) | Skip if already following `BRAIN.md` token rules |
+| [core/2-principles/multi-model-relay.md](./core/2-principles/multi-model-relay.md) | Role-split across Claude/GPT/Gemini buckets + free web chat relay loop for basic/low tiers | Skip on single-turn trivial edits |
 | [core/2-principles/reuse-first-audit.md](./core/2-principles/reuse-first-audit.md) | Audit existing toolbox, open solutions & plugins + enforce $0 free-tier default before building | Skip for 1-line copy/style edits |
 
 ## Core — Phase 3: Maintenance (`core/3-maintain/`)
@@ -71,6 +72,7 @@
 | File | What It's For | When NOT to Load |
 | :--- | :--- | :--- |
 | [new-project.ps1](./new-project.ps1) | 1-command scaffolder (`-Name`, `-Packs`) for any new software or non-software project | Only when bootstrapping a new project |
+| [pack-context.ps1](./pack-context.ps1) | Bundles a secret-scrubbed `<2,500`-token Relay Packet to clipboard for free web chats or fresh IDE sessions | Skip when continuing an active short chat |
 | [doctor.ps1](./doctor.ps1) | Outside Judge linter: checks links, core purity, registry completeness & `BRAIN.md` budget | Run after editing `Global Tools` or `BRAIN.md` |
 | [install-global.ps1](./install-global.ps1) | Copies `Global Tools` to `C:\Users\Chris\Documents\Global Tools` & registers Antigravity global skill | Run once (or after editing `Global Tools`) |
 | [AI-DELEGATION-LOOP-PROMPT.md](./AI-DELEGATION-LOOP-PROMPT.md) | Copy-paste prompts for web chats (Claude.ai / gemini.google.com) | Skip inside Antigravity once `global-tools` skill is installed |

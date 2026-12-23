@@ -27,6 +27,7 @@ That script does **two** things automatically:
 Global Tools/
 ├── MASTER-INDEX.md           # Single front door (read first)
 ├── new-project.ps1           # 1-command scaffolder (-Name, -Packs)
+├── pack-context.ps1          # Bundles secret-scrubbed Relay Packet for free web chats / fresh sessions
 ├── doctor.ps1                # Outside Judge linter (links, core purity, BRAIN.md budget)
 ├── install-global.ps1        # Installs to Documents\Global Tools + ~/.gemini/config/skills/global-tools
 ├── AI-DELEGATION-LOOP-PROMPT.md
