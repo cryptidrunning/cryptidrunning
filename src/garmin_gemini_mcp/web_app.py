@@ -25,6 +25,12 @@ from .personal_api import GarminPersonalAPIClient
 from .skills import build_coach_prompt, list_skills
 from .user_store import EncryptedUserStore, UserCredentials, classify_question_signal
 from .web_client import GarminWebClient
+from .workout_library import (
+    WORKOUT_TYPE_LABELS,
+    build_workout_spec_from_editor,
+    compute_duration_minutes,
+    get_merged_workout_library,
+)
 
 INDEX_HTML = """<!DOCTYPE html>
 <html lang="en">
@@ -628,6 +634,108 @@ INDEX_HTML = """<!DOCTYPE html>
     .race-suggestion-item:last-child { border-bottom: none; }
     .race-suggestion-item:hover { background: #eff6ff; }
     .race-suggestion-meta { font-size: 0.72rem; color: var(--muted); }
+    .wl-controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 0.5rem;
+      margin-bottom: 0.75rem;
+    }
+    .wl-controls select {
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 0.42rem 0.55rem;
+      font-size: 0.82rem;
+      background: #fff;
+      color: var(--text);
+    }
+    .wl-scale-hint {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin: 0 0 0.65rem;
+    }
+    .wl-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 0.65rem;
+    }
+    .wl-card {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.75rem 0.85rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+    }
+    .wl-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.4rem; }
+    .wl-title { font-weight: 700; font-size: 0.88rem; color: var(--text); }
+    .wl-badges { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+    .wl-badge {
+      font-size: 0.69rem;
+      font-weight: 700;
+      padding: 0.14rem 0.45rem;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: #fff;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .wl-badge.personal { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+    .wl-badge.duration { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+    .wl-notes { font-size: 0.79rem; color: #475569; margin: 0; line-height: 1.38; }
+    .wl-steps { font-size: 0.76rem; color: var(--muted); }
+    .wl-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+      align-items: center;
+      margin-top: auto;
+      padding-top: 0.35rem;
+      border-top: 1px solid var(--border);
+    }
+    .wl-actions input[type="date"] {
+      border: 1px solid var(--border-strong);
+      border-radius: 7px;
+      padding: 0.28rem 0.42rem;
+      font-size: 0.75rem;
+      background: #fff;
+      color: var(--text);
+    }
+    .wl-actions button, .wl-gcal-link {
+      padding: 0.28rem 0.56rem;
+      font-size: 0.74rem;
+      border-radius: 7px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .wl-gcal-link {
+      text-decoration: none;
+      border: 1px solid var(--border-strong);
+      background: #fff;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+    }
+    .wl-gcal-link:hover { border-color: var(--primary); color: var(--primary); }
+    dialog.wl-editor {
+      width: min(500px, 96vw);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.15rem 1.25rem;
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.2);
+    }
+    dialog.wl-editor:modal { overscroll-behavior: contain; }
+    dialog.wl-editor::backdrop {
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(2px);
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
+    .wl-stepper { display: inline-flex; align-items: center; gap: 0.35rem; }
+    .wl-stepper button { padding: 0.2rem 0.55rem; font-size: 0.85rem; }
     .cycle-pill {
       display: inline-flex; align-items: center; gap: 0.35rem;
       padding: 0.3rem 0.65rem; border-radius: 999px; border: 1px solid var(--border-strong);
@@ -850,7 +958,7 @@ INDEX_HTML = """<!DOCTYPE html>
       </details>
     </section>
 
-    <section class="library" aria-label="Setup Races and Running Help">
+    <section class="library" aria-label="Setup Races, Running Tools, and Workout Library">
       <details class="lib-card" id="cycles-card">
         <summary>Race Cycles &amp; Workout Calendar (A/B/C)</summary>
         <div class="lib-body">
@@ -946,7 +1054,7 @@ INDEX_HTML = """<!DOCTYPE html>
       </details>
 
       <details class="lib-card" id="running-help-card">
-        <summary>Running Help</summary>
+        <summary>Running Tools</summary>
         <div class="lib-body">
           <div class="help-subcard">
             <details open>
@@ -1025,8 +1133,138 @@ INDEX_HTML = """<!DOCTYPE html>
           </div>
         </div>
       </details>
+
+      <details class="lib-card" id="workout-library-card">
+        <summary>Workout Library</summary>
+        <div class="lib-body">
+          <div class="wl-controls">
+            <select id="wl-filter-source" aria-label="Filter by source" onchange="renderWorkoutLibrary()">
+              <option value="all">All Sources</option>
+              <option value="standard">Standard Templates</option>
+              <option value="personal">My Workouts</option>
+            </select>
+            <select id="wl-filter-type" aria-label="Filter by workout type" onchange="renderWorkoutLibrary()">
+              <option value="all">All Types</option>
+              <option value="threshold">Threshold</option>
+              <option value="speed">Speed / Intervals</option>
+              <option value="recovery">Easy / Recovery</option>
+              <option value="heart_rate">Heart Rate (Zone 2)</option>
+              <option value="progression">Progression / Steady</option>
+            </select>
+            <select id="wl-filter-duration" aria-label="Filter by duration" onchange="renderWorkoutLibrary()">
+              <option value="all">All Durations</option>
+              <option value="short">35 min or less</option>
+              <option value="medium">36–50 min</option>
+              <option value="long">51+ min</option>
+            </select>
+            <select id="wl-sort" aria-label="Sort workouts" onchange="renderWorkoutLibrary()">
+              <option value="duration_asc">Sort: Duration (Short &rarr; Long)</option>
+              <option value="duration_desc">Sort: Duration (Long &rarr; Short)</option>
+              <option value="type">Sort: Type</option>
+              <option value="title">Sort: Title (A–Z)</option>
+              <option value="personal_first">Sort: My Workouts First</option>
+            </select>
+          </div>
+          <p id="wl-scale-hint" class="wl-scale-hint">Pre-loaded with 15 standard templates (3 per type: 30 / 45 / 60 min). Quick-edit any template to save your own copy.</p>
+          <div id="wl-list" class="wl-grid"></div>
+        </div>
+      </details>
     </section>
   </main>
+
+  <dialog id="workout-editor-dialog" class="wl-editor" closedby="any" aria-labelledby="wl-editor-title">
+    <div class="drawer-head" style="margin-bottom:0.85rem; padding-bottom:0.6rem;">
+      <h2 id="wl-editor-title" style="font-size:1.05rem;">Quick Edit Workout</h2>
+      <button type="button" class="secondary" onclick="closeWorkoutEditor()">Close</button>
+    </div>
+    <p style="font-size:0.79rem; color:var(--muted); margin:0 0 0.7rem;">Saving creates a new workout tagged <strong>My Workout</strong> — the original template stays intact.</p>
+    <div class="field">
+      <label for="wl-ed-title">Workout Title</label>
+      <input id="wl-ed-title" type="text" placeholder="e.g. Tuesday Cruise Threshold" />
+    </div>
+    <div class="race-form-grid" style="margin-bottom:0.7rem;">
+      <div class="race-field">
+        <label for="wl-ed-type">Type</label>
+        <select id="wl-ed-type">
+          <option value="threshold">Threshold</option>
+          <option value="speed">Speed / Intervals</option>
+          <option value="recovery">Easy / Recovery</option>
+          <option value="heart_rate">Heart Rate (Zone 2)</option>
+          <option value="progression">Progression / Steady</option>
+        </select>
+      </div>
+      <div class="race-field">
+        <label for="wl-ed-zone">Target HR Zone</label>
+        <select id="wl-ed-zone">
+          <option value="">No Target</option>
+          <option value="1">Zone 1 (Recovery)</option>
+          <option value="2">Zone 2 (Aerobic)</option>
+          <option value="3">Zone 3 (Tempo/Steady)</option>
+          <option value="4">Zone 4 (Threshold)</option>
+          <option value="5">Zone 5 (VO2 / Speed)</option>
+        </select>
+      </div>
+      <div class="race-field">
+        <label for="wl-ed-mode">Main Set</label>
+        <select id="wl-ed-mode" onchange="syncEditorModeUI()">
+          <option value="repeat">Repeated Intervals</option>
+          <option value="steady">Steady Continuous</option>
+        </select>
+      </div>
+    </div>
+    <div class="race-form-grid" style="margin-bottom:0.7rem;">
+      <div class="race-field">
+        <label for="wl-ed-warmup">Warm-up (min)</label>
+        <div class="wl-stepper">
+          <button type="button" class="secondary" onclick="bumpEditorField('wl-ed-warmup', -5, 0, 60)">&minus;</button>
+          <input id="wl-ed-warmup" type="number" min="0" max="60" value="10" style="width:68px;" oninput="updateEditorTotal()" />
+          <button type="button" class="secondary" onclick="bumpEditorField('wl-ed-warmup', 5, 0, 60)">+</button>
+        </div>
+      </div>
+      <div class="race-field">
+        <label for="wl-ed-cooldown">Cool-down (min)</label>
+        <div class="wl-stepper">
+          <button type="button" class="secondary" onclick="bumpEditorField('wl-ed-cooldown', -5, 0, 60)">&minus;</button>
+          <input id="wl-ed-cooldown" type="number" min="0" max="60" value="10" style="width:68px;" oninput="updateEditorTotal()" />
+          <button type="button" class="secondary" onclick="bumpEditorField('wl-ed-cooldown', 5, 0, 60)">+</button>
+        </div>
+      </div>
+    </div>
+    <div id="wl-ed-repeat-row" class="race-form-grid" style="margin-bottom:0.7rem;">
+      <div class="race-field">
+        <label for="wl-ed-reps">Reps</label>
+        <div class="wl-stepper">
+          <button type="button" class="secondary" onclick="bumpEditorField('wl-ed-reps', -1, 1, 50)">&minus;</button>
+          <input id="wl-ed-reps" type="number" min="1" max="50" value="4" style="width:68px;" oninput="updateEditorTotal()" />
+          <button type="button" class="secondary" onclick="bumpEditorField('wl-ed-reps', 1, 1, 50)">+</button>
+        </div>
+      </div>
+      <div class="race-field">
+        <label for="wl-ed-rep-min">Rep (min)</label>
+        <input id="wl-ed-rep-min" type="number" min="0.5" max="60" step="0.5" value="4" oninput="updateEditorTotal()" />
+      </div>
+      <div class="race-field">
+        <label for="wl-ed-rec-min">Recovery (min)</label>
+        <input id="wl-ed-rec-min" type="number" min="0" max="20" step="0.5" value="1" oninput="updateEditorTotal()" />
+      </div>
+    </div>
+    <div id="wl-ed-steady-row" class="field" style="display:none; margin-bottom:0.7rem;">
+      <label for="wl-ed-steady-min">Main Set Duration (min)</label>
+      <input id="wl-ed-steady-min" type="number" min="1" max="240" value="30" oninput="updateEditorTotal()" />
+    </div>
+    <div class="field">
+      <label for="wl-ed-notes">Notes / Garmin Description</label>
+      <textarea id="wl-ed-notes" rows="2" placeholder="Pacing cues, terrain, fueling, or reminders..."></textarea>
+    </div>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:0.6rem; flex-wrap:wrap; margin-top:0.75rem;">
+      <span id="wl-ed-total" class="mono" style="font-size:0.86rem; font-weight:700; color:var(--ok-text);">Total: 0 min</span>
+      <div style="display:flex; gap:0.45rem;">
+        <button type="button" class="secondary" onclick="closeWorkoutEditor()">Cancel</button>
+        <button type="button" onclick="saveWorkoutFromEditor()">Save as New Workout</button>
+      </div>
+    </div>
+    <div id="wl-ed-status" class="msg"></div>
+  </dialog>
 
   <dialog id="drawer" class="drawer" closedby="any" aria-labelledby="drawer-title">
     <div class="drawer-head">
@@ -1405,6 +1643,7 @@ INDEX_HTML = """<!DOCTYPE html>
       }
 
       loadCycles();
+      loadWorkoutLibrary();
       loadLatestDebrief();
 
       if (ownerSec) {
@@ -1675,6 +1914,233 @@ INDEX_HTML = """<!DOCTYPE html>
       const sel = document.getElementById('cycle-select');
       if (sel) sel.value = String(idx);
       renderSelectedCycle();
+    }
+
+    let workoutLibraryCache = [];
+
+    function localTodayIso() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function buildGoogleCalendarUrl(title, dateIso, durationMin, notes) {
+      const baseDate = (dateIso || localTodayIso()).replaceAll('-', '');
+      const start = `${baseDate}T070000`;
+      const dur = Math.max(15, Number(durationMin) || 45);
+      const endHours = 7 + Math.floor(dur / 60);
+      const endMins = dur % 60;
+      const end = `${baseDate}T${String(endHours).padStart(2, '0')}${String(endMins).padStart(2, '0')}00`;
+      const params = new URLSearchParams({
+        action: 'TEMPLATE',
+        text: `Coach Orren: ${title}`,
+        dates: `${start}/${end}`,
+        details: notes || 'Scheduled running workout from Coach Orren.',
+      });
+      return `https://calendar.google.com/calendar/render?${params.toString()}`;
+    }
+
+    function estimateTypicalRunMinutes() {
+      if (!cachedProfile || !cachedProfile.weekly_avg_mi) return null;
+      const approxRunMi = cachedProfile.weekly_avg_mi / 4;
+      const approxMin = Math.round(Math.max(25, Math.min(90, approxRunMi * 9)));
+      return approxMin;
+    }
+
+    async function loadWorkoutLibrary() {
+      try {
+        const res = await fetchWithTimeout('/api/workout-library', {}, 12000);
+        if (!res.ok) return;
+        const d = await res.json();
+        workoutLibraryCache = d.workouts || [];
+        renderWorkoutLibrary();
+      } catch (_) {}
+    }
+
+    function renderWorkoutLibrary() {
+      const listEl = document.getElementById('wl-list');
+      if (!listEl) return;
+      const srcFilter = (document.getElementById('wl-filter-source') || {}).value || 'all';
+      const typeFilter = (document.getElementById('wl-filter-type') || {}).value || 'all';
+      const durFilter = (document.getElementById('wl-filter-duration') || {}).value || 'all';
+      const sortMode = (document.getElementById('wl-sort') || {}).value || 'duration_asc';
+      const hintEl = document.getElementById('wl-scale-hint');
+      const typicalMin = estimateTypicalRunMinutes();
+      if (hintEl && typicalMin) {
+        hintEl.textContent = `Pre-loaded with 15 standard templates (3 per type). Based on your Garmin average, your typical run is ~${typicalMin} min.`;
+      }
+
+      let items = workoutLibraryCache.filter(w => {
+        if (srcFilter !== 'all' && w.source !== srcFilter) return false;
+        if (typeFilter !== 'all' && w.type !== typeFilter) return false;
+        const dm = Number(w.duration_min) || 0;
+        if (durFilter === 'short' && dm > 35) return false;
+        if (durFilter === 'medium' && (dm < 36 || dm > 50)) return false;
+        if (durFilter === 'long' && dm < 51) return false;
+        return true;
+      });
+
+      items = items.toSorted((a, b) => {
+        if (sortMode === 'duration_desc') return (b.duration_min || 0) - (a.duration_min || 0);
+        if (sortMode === 'type') return String(a.type_label || '').localeCompare(String(b.type_label || '')) || (a.duration_min || 0) - (b.duration_min || 0);
+        if (sortMode === 'title') return String(a.title || '').localeCompare(String(b.title || ''));
+        if (sortMode === 'personal_first') return (a.source === 'personal' ? 0 : 1) - (b.source === 'personal' ? 0 : 1) || (a.duration_min || 0) - (b.duration_min || 0);
+        return (a.duration_min || 0) - (b.duration_min || 0);
+      });
+
+      if (!items.length) {
+        listEl.innerHTML = '<div style="font-size:0.84rem; color:var(--muted);">No workouts match the current filters.</div>';
+        return;
+      }
+
+      const today = localTodayIso();
+      listEl.replaceChildren();
+      for (const w of items) {
+        const cid = 'wk-' + (++workoutCardSeq);
+        workoutRegistry[cid] = { workout: w.workout, schedule_date: today };
+        const stepsText = (w.workout && Array.isArray(w.workout.steps))
+          ? w.workout.steps.map(formatStepSummary).join(' • ')
+          : '';
+        const gcalId = `${cid}-gcal`;
+        const card = document.createElement('article');
+        card.className = 'wl-card';
+        card.innerHTML = `
+          <div class="wl-card-head">
+            <span class="wl-title">${escapeHtml(w.title)}</span>
+            <span class="wl-badge duration">${escapeHtml(String(w.duration_min || 0))} min</span>
+          </div>
+          <div class="wl-badges">
+            <span class="wl-badge ${w.source === 'personal' ? 'personal' : ''}">${w.source === 'personal' ? 'My Workout' : 'Standard'}</span>
+            <span class="wl-badge">${escapeHtml(w.type_label || w.type)}</span>
+          </div>
+          ${w.notes ? `<p class="wl-notes">${escapeHtml(w.notes)}</p>` : ''}
+          ${stepsText ? `<div class="wl-steps mono">${escapeHtml(stepsText)}</div>` : ''}
+          <div class="wl-actions">
+            <input type="date" id="${cid}-date" value="${today}" aria-label="Schedule date for ${escapeHtml(w.title)}" onchange="updateGcalLink('${gcalId}', ${JSON.stringify(w.title)}, this.value, ${Number(w.duration_min) || 45}, ${JSON.stringify(w.notes || stepsText)})" />
+            <button type="button" class="secondary" onclick='openWorkoutEditor(${JSON.stringify(w.id)})'>Quick Edit</button>
+            <button type="button" class="secondary" onclick="previewOrPushWorkout('${cid}', true)">Preview</button>
+            <button type="button" id="${cid}-push-btn" onclick="previewOrPushWorkout('${cid}', false)">Push to Garmin</button>
+            <a id="${gcalId}" class="wl-gcal-link" href="${escapeHtml(buildGoogleCalendarUrl(w.title, today, w.duration_min, w.notes || stepsText))}" target="_blank" rel="noopener noreferrer">+ Google Cal</a>
+            ${w.source === 'personal' ? `<button type="button" class="secondary" onclick='deletePersonalWorkout(${JSON.stringify(w.id)})'>Delete</button>` : ''}
+          </div>
+          <div id="${cid}-preview" class="workout-preview-box"></div>
+          <div id="${cid}-status" class="msg" style="margin-top:0;"></div>
+        `;
+        listEl.appendChild(card);
+      }
+    }
+
+    function updateGcalLink(elId, title, dateIso, durationMin, notes) {
+      const a = document.getElementById(elId);
+      if (a) a.href = buildGoogleCalendarUrl(title, dateIso, durationMin, notes);
+    }
+
+    function bumpEditorField(id, delta, minVal, maxVal) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const next = Math.max(minVal, Math.min(maxVal, (Number(el.value) || 0) + delta));
+      el.value = String(next);
+      updateEditorTotal();
+    }
+
+    function syncEditorModeUI() {
+      const mode = document.getElementById('wl-ed-mode').value;
+      document.getElementById('wl-ed-repeat-row').style.display = mode === 'repeat' ? 'grid' : 'none';
+      document.getElementById('wl-ed-steady-row').style.display = mode === 'steady' ? 'block' : 'none';
+      updateEditorTotal();
+    }
+
+    function updateEditorTotal() {
+      const warmup = Math.max(0, Number(document.getElementById('wl-ed-warmup').value) || 0);
+      const cooldown = Math.max(0, Number(document.getElementById('wl-ed-cooldown').value) || 0);
+      const mode = document.getElementById('wl-ed-mode').value;
+      let main = 0;
+      if (mode === 'steady') {
+        main = Math.max(1, Number(document.getElementById('wl-ed-steady-min').value) || 0);
+      } else {
+        const reps = Math.max(1, Number(document.getElementById('wl-ed-reps').value) || 1);
+        const repMin = Math.max(0.5, Number(document.getElementById('wl-ed-rep-min').value) || 1);
+        const recMin = Math.max(0, Number(document.getElementById('wl-ed-rec-min').value) || 0);
+        main = Math.round(reps * (repMin + recMin));
+      }
+      document.getElementById('wl-ed-total').textContent = `Total: ${warmup + main + cooldown} min`;
+    }
+
+    function openWorkoutEditor(workoutId) {
+      const w = workoutLibraryCache.find(item => item.id === workoutId);
+      if (!w) return;
+      const ed = w.editor || {};
+      document.getElementById('wl-ed-title').value = w.source === 'standard' ? `${w.title} (Custom)` : w.title;
+      document.getElementById('wl-ed-type').value = w.type || 'threshold';
+      document.getElementById('wl-ed-zone').value = ed.target_zone != null ? String(ed.target_zone) : '';
+      document.getElementById('wl-ed-mode').value = ed.main_mode === 'steady' ? 'steady' : 'repeat';
+      document.getElementById('wl-ed-warmup').value = String(ed.warmup_min ?? 10);
+      document.getElementById('wl-ed-cooldown').value = String(ed.cooldown_min ?? 10);
+      document.getElementById('wl-ed-reps').value = String(ed.reps ?? 4);
+      document.getElementById('wl-ed-rep-min').value = String(ed.rep_min ?? 4);
+      document.getElementById('wl-ed-rec-min').value = String(ed.recovery_min ?? 1);
+      document.getElementById('wl-ed-steady-min').value = String(ed.steady_min ?? 30);
+      document.getElementById('wl-ed-notes').value = w.notes || '';
+      document.getElementById('wl-ed-status').textContent = '';
+      syncEditorModeUI();
+      const dlg = document.getElementById('workout-editor-dialog');
+      if (dlg && !dlg.open) dlg.showModal();
+    }
+
+    function closeWorkoutEditor() {
+      const dlg = document.getElementById('workout-editor-dialog');
+      if (dlg && dlg.open) dlg.close();
+    }
+
+    async function saveWorkoutFromEditor() {
+      const statusEl = document.getElementById('wl-ed-status');
+      const title = document.getElementById('wl-ed-title').value.trim();
+      if (!title) {
+        statusEl.className = 'msg err';
+        statusEl.textContent = 'Enter a workout title.';
+        return;
+      }
+      const mode = document.getElementById('wl-ed-mode').value;
+      const zoneVal = document.getElementById('wl-ed-zone').value;
+      const editor = {
+        warmup_min: Number(document.getElementById('wl-ed-warmup').value) || 0,
+        cooldown_min: Number(document.getElementById('wl-ed-cooldown').value) || 0,
+        main_mode: mode,
+        reps: Number(document.getElementById('wl-ed-reps').value) || 1,
+        rep_min: Number(document.getElementById('wl-ed-rep-min').value) || 1,
+        recovery_min: Number(document.getElementById('wl-ed-rec-min').value) || 0,
+        steady_min: Number(document.getElementById('wl-ed-steady-min').value) || 30,
+        target_zone: zoneVal ? Number(zoneVal) : null,
+      };
+      const res = await fetchWithTimeout('/api/workout-library', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          title,
+          type: document.getElementById('wl-ed-type').value,
+          notes: document.getElementById('wl-ed-notes').value.trim(),
+          editor,
+        }),
+      }, 12000);
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        statusEl.className = 'msg err';
+        statusEl.textContent = data.error || 'Could not save workout.';
+        return;
+      }
+      workoutLibraryCache = data.workouts || workoutLibraryCache;
+      renderWorkoutLibrary();
+      closeWorkoutEditor();
+    }
+
+    async function deletePersonalWorkout(workoutId) {
+      const res = await fetchWithTimeout(`/api/workout-library/${encodeURIComponent(workoutId)}`, { method: 'DELETE' }, 12000);
+      if (!res.ok) return;
+      const data = await res.json();
+      workoutLibraryCache = data.workouts || workoutLibraryCache;
+      renderWorkoutLibrary();
     }
 
     async function loadCycles() {
@@ -2778,6 +3244,96 @@ def create_web_app(
         scored.sort(key=lambda item: (-item[0], item[1]["name"]))
         return JSONResponse({"results": [r for _, r in scored[:8]]})
 
+    async def get_workout_library(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        creds = store.get(user_id)
+        personal: list[dict[str, Any]] = []
+        if creds and creds.workout_library_json:
+            try:
+                parsed = json.loads(creds.workout_library_json)
+                if isinstance(parsed, list):
+                    personal = parsed
+            except Exception:
+                pass
+        return JSONResponse({"workouts": get_merged_workout_library(personal)})
+
+    async def save_workout_library_item(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        body = await request.json()
+        title = str(body.get("title") or "").strip()
+        if not title:
+            return JSONResponse({"error": "title is required"}, status_code=400)
+        wtype = str(body.get("type") or "threshold").strip().lower()
+        if wtype not in WORKOUT_TYPE_LABELS:
+            wtype = "threshold"
+        notes = str(body.get("notes") or "").strip()
+        sport = str(body.get("sport") or "running").strip() or "running"
+        editor = body.get("editor") if isinstance(body.get("editor"), dict) else {}
+        try:
+            spec_dict = build_workout_spec_from_editor(title, notes, editor, sport=sport)
+            WorkoutSpec.model_validate(spec_dict)
+        except Exception as exc:
+            return JSONResponse({"error": f"Invalid workout spec: {exc}"}, status_code=400)
+
+        existing = store.get(user_id) or UserCredentials(user_id=user_id)
+        personal: list[dict[str, Any]] = []
+        if existing.workout_library_json:
+            try:
+                parsed = json.loads(existing.workout_library_json)
+                if isinstance(parsed, list):
+                    personal = parsed
+            except Exception:
+                pass
+        slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:28] or "workout"
+        item_id = f"user-{slug}-{len(personal) + 1}"
+        new_item = {
+            "id": item_id,
+            "title": title,
+            "type": wtype,
+            "type_label": WORKOUT_TYPE_LABELS[wtype],
+            "source": "personal",
+            "duration_min": compute_duration_minutes(editor),
+            "notes": notes,
+            "sport": sport,
+            "editor": editor,
+            "workout": spec_dict,
+        }
+        personal.append(new_item)
+        existing.workout_library_json = json.dumps(personal)
+        store.save(existing)
+        return JSONResponse(
+            {
+                "status": "saved",
+                "workout": new_item,
+                "workouts": get_merged_workout_library(personal),
+            }
+        )
+
+    async def delete_workout_library_item(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        workout_id = request.path_params.get("workout_id", "")
+        existing = store.get(user_id) or UserCredentials(user_id=user_id)
+        personal: list[dict[str, Any]] = []
+        if existing.workout_library_json:
+            try:
+                parsed = json.loads(existing.workout_library_json)
+                if isinstance(parsed, list):
+                    personal = parsed
+            except Exception:
+                pass
+        remaining = [w for w in personal if w.get("id") != workout_id]
+        if len(remaining) == len(personal):
+            return JSONResponse({"error": "personal workout not found"}, status_code=404)
+        existing.workout_library_json = json.dumps(remaining)
+        store.save(existing)
+        return JSONResponse(
+            {
+                "status": "deleted",
+                "workout_id": workout_id,
+                "workouts": get_merged_workout_library(remaining),
+            }
+        )
+
     async def get_cycles(request: Request) -> JSONResponse:
         user_id = await _resolve_user_id(request)
         creds = store.get(user_id)
@@ -3344,6 +3900,9 @@ def create_web_app(
         Route("/api/admin/signals", admin_signals_endpoint, methods=["GET"]),
         Route("/api/debrief/latest", debrief_latest_endpoint, methods=["GET"]),
         Route("/api/runner-profile", runner_profile_endpoint, methods=["GET"]),
+        Route("/api/workout-library", get_workout_library, methods=["GET"]),
+        Route("/api/workout-library", save_workout_library_item, methods=["POST"]),
+        Route("/api/workout-library/{workout_id}", delete_workout_library_item, methods=["DELETE"]),
         Route("/api/cycles", get_cycles, methods=["GET"]),
         Route("/api/cycles", save_cycle, methods=["POST"]),
         Route("/api/race-lookup", race_lookup_endpoint, methods=["GET"]),

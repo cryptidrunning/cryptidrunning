@@ -26,6 +26,7 @@ class UserCredentials(BaseModel):
     gemini_api_key: str | None = None
     athlete_profile: str | None = None
     training_cycles_json: str | None = None
+    workout_library_json: str | None = None
     last_rpe_json: str | None = None
     updated_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
