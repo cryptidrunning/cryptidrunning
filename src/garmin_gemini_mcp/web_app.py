@@ -25,13 +25,17 @@ from .personal_api import GarminPersonalAPIClient
 from .planner_ui import PLANNER_HTML
 from .planning_dashboard import (
     apply_plan_patch,
+    attach_cycle_races_to_weeks,
     build_command_strip_summary,
     build_default_planner_state,
+    build_dial_back_patch,
     classify_workout_day,
     compute_karvonen_zones,
     compute_rhr_red_flag,
     derive_pace_hints,
     derive_schedule_weeks,
+    estimate_recent_weekly_miles,
+    generate_personalized_plan,
     merge_activities_into_daily_log,
 )
 from .sample_data import (
@@ -3184,7 +3188,7 @@ def create_web_app(
                 if isinstance(cycles, list) and cycles:
                     a_race = next((c for c in cycles if str(c.get("priority", "")).upper() == "A"), cycles[0])
                     race_name = str(a_race.get("name") or race_name)
-                    race_date = a_race.get("date") or None
+                    race_date = a_race.get("race_date") or a_race.get("date") or None
                     distance = str(a_race.get("distance") or distance)
             except Exception:
                 pass
@@ -3233,6 +3237,16 @@ def create_web_app(
                 )
             )
         schedule_weeks = derive_schedule_weeks(display_state)
+        stored = store.get(user_id)
+        cycles: list[dict[str, Any]] = []
+        if stored and getattr(stored, "training_cycles_json", None):
+            try:
+                parsed_cycles = json.loads(stored.training_cycles_json)
+                if isinstance(parsed_cycles, list):
+                    cycles = parsed_cycles
+            except Exception:
+                cycles = []
+        attach_cycle_races_to_weeks(schedule_weeks, cycles)
         red_flag = compute_rhr_red_flag(display_state)
         command_strip = build_command_strip_summary(
             display_state,
@@ -3241,12 +3255,24 @@ def create_web_app(
             red_flag,
             debrief=debrief,
         )
+        dial_back_suggestion = build_dial_back_patch(display_state, command_strip, red_flag)
+        recent_weekly_miles = estimate_recent_weekly_miles(activities)
         return {
             "state": display_state,
             "schedule_weeks": schedule_weeks,
             "hr_zones": hr_zones,
             "red_flag": red_flag,
             "command_strip": command_strip,
+            "dial_back_suggestion": dial_back_suggestion,
+            "wizard_defaults": {
+                "recent_weekly_miles": recent_weekly_miles,
+                "rhr": int(meta.get("rhr") or 48),
+                "max_hr": int(meta.get("max_hr") or 182),
+                "race_name": meta.get("race_name") or "Goal Race",
+                "race_date": meta.get("race_date"),
+                "distance": distance,
+                "plan_config": meta.get("plan_config") or {},
+            },
             "garmin_web_connected": garmin_web_connected,
             "sample_mode": use_sample,
         }
@@ -3269,6 +3295,149 @@ def create_web_app(
         payload["applied"] = applied
         return JSONResponse(payload)
 
+    async def generate_planner_endpoint(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        body = await request.json()
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "JSON object body is required"}, status_code=400)
+        existing_state = store.get_oauth_item("planning_dashboard", user_id)
+        if not isinstance(existing_state, dict):
+            existing_state = None
+        existing_meta = (existing_state or {}).get("meta") or {}
+
+        weeks_raw = body.get("weeks")
+        weeks_val: int | None = None
+        if weeks_raw not in (None, ""):
+            try:
+                weeks_val = int(weeks_raw)
+            except (TypeError, ValueError):
+                return JSONResponse({"error": "weeks must be an integer between 4 and 24"}, status_code=400)
+
+        try:
+            starting_miles = float(body.get("starting_weekly_miles", 20.0))
+        except (TypeError, ValueError):
+            starting_miles = 20.0
+        try:
+            run_days = int(body.get("run_days_per_week", 4))
+        except (TypeError, ValueError):
+            run_days = 4
+        try:
+            long_day = int(body.get("long_run_day", 5))
+        except (TypeError, ValueError):
+            long_day = 5
+        try:
+            qual_day = int(body.get("quality_day", 3))
+        except (TypeError, ValueError):
+            qual_day = 3
+        try:
+            rhr_val = int(body.get("rhr", existing_meta.get("rhr") or 48))
+        except (TypeError, ValueError):
+            rhr_val = 48
+        try:
+            max_hr_val = int(body.get("max_hr", existing_meta.get("max_hr") or 182))
+        except (TypeError, ValueError):
+            max_hr_val = 182
+
+        generated = generate_personalized_plan(
+            race_name=str(body.get("race_name") or "").strip() or "Goal Race",
+            race_date=str(body.get("race_date") or "").strip() or None,
+            distance=str(body.get("distance") or "Marathon"),
+            weeks=weeks_val,
+            starting_weekly_miles=starting_miles,
+            goal_focus=str(body.get("goal_focus") or "pr"),
+            run_days_per_week=run_days,
+            long_run_day=long_day,
+            quality_day=qual_day,
+            include_strength=bool(body.get("include_strength", True)),
+            include_cross_training=bool(body.get("include_cross_training", True)),
+            rhr=rhr_val,
+            max_hr=max_hr_val,
+            existing_state=existing_state,
+            preserve_logged_actuals=bool(body.get("preserve_logged_actuals", True)),
+        )
+
+        if bool(body.get("preview_only", False)):
+            g_meta = generated.get("meta") or {}
+            g_dist = str(g_meta.get("distance") or "Marathon")
+            hr_zones = compute_karvonen_zones(int(g_meta.get("rhr") or 48), int(g_meta.get("max_hr") or 182))
+            sched = derive_schedule_weeks(generated)
+            phase_counts: list[dict[str, Any]] = []
+            for w in sched:
+                if phase_counts and phase_counts[-1]["phase_key"] == w["phase_key"]:
+                    phase_counts[-1]["weeks"] += 1
+                else:
+                    phase_counts.append({"phase": w["phase"], "phase_key": w["phase_key"], "weeks": 1})
+            targets = [int(w.get("target_miles") or 0) for w in sched]
+            week1_rows = []
+            for r in (generated.get("daily_log") or [])[:7]:
+                info = classify_workout_day(str(r.get("planned") or ""), hr_zones=hr_zones, distance=g_dist)
+                week1_rows.append(
+                    {
+                        "day": r.get("day"),
+                        "date": r.get("date"),
+                        "planned": r.get("planned"),
+                        "category": info["category"],
+                        "category_label": info["category_label"],
+                        "hr_target": info["hr_target"],
+                    }
+                )
+            return JSONResponse(
+                {
+                    "preview": True,
+                    "meta": g_meta,
+                    "total_weeks": len(sched),
+                    "start_miles": targets[0] if targets else 0,
+                    "peak_miles": max(targets) if targets else 0,
+                    "phase_summary": phase_counts,
+                    "week1_days": week1_rows,
+                }
+            )
+
+        store.put_oauth_item("planning_dashboard", user_id, generated)
+
+        # Sync A-race back to training_cycles_json while preserving existing B/C races.
+        g_meta = generated.get("meta") or {}
+        if bool(body.get("sync_a_race", True)) and g_meta.get("distance") != "General Base" and g_meta.get("race_name"):
+            existing_creds = store.get(user_id) or UserCredentials(user_id=user_id)
+            cycles: list[dict[str, Any]] = []
+            if existing_creds.training_cycles_json:
+                try:
+                    loaded = json.loads(existing_creds.training_cycles_json)
+                    if isinstance(loaded, list):
+                        cycles = loaded
+                except Exception:
+                    cycles = []
+            a_idx = next((i for i, c in enumerate(cycles) if str(c.get("priority", "")).upper() == "A"), None)
+            new_name = str(g_meta["race_name"]).strip()
+            slug = re.sub(r"[^a-z0-9]+", "-", new_name.lower()).strip("-")[:32] or "goal-race"
+            if a_idx is not None:
+                cycles[a_idx] = {
+                    **cycles[a_idx],
+                    "name": new_name,
+                    "priority": "A",
+                    "distance": g_meta.get("distance"),
+                    "race_date": g_meta.get("race_date"),
+                }
+            else:
+                cycles.insert(
+                    0,
+                    {
+                        "id": f"{slug}-a",
+                        "name": new_name,
+                        "priority": "A",
+                        "distance": g_meta.get("distance"),
+                        "race_date": g_meta.get("race_date"),
+                        "website_url": None,
+                        "blocks": [],
+                    },
+                )
+            existing_creds.training_cycles_json = json.dumps(cycles)
+            store.save(existing_creds)
+
+        payload = _planner_response_payload(user_id, generated)
+        payload["generated"] = True
+        return JSONResponse(payload)
+
     async def reset_planner_endpoint(request: Request) -> JSONResponse:
         user_id = await _resolve_user_id(request)
         stored = store.get(user_id)
@@ -3279,7 +3448,7 @@ def create_web_app(
                 if isinstance(cycles, list) and cycles:
                     a_race = next((c for c in cycles if str(c.get("priority", "")).upper() == "A"), cycles[0])
                     race_name = str(a_race.get("name") or race_name)
-                    race_date = a_race.get("date") or None
+                    race_date = a_race.get("race_date") or a_race.get("date") or None
                     distance = str(a_race.get("distance") or distance)
             except Exception:
                 pass
@@ -4446,6 +4615,7 @@ def create_web_app(
         Route("/planner", planner_page, methods=["GET"]),
         Route("/api/planner", get_planner_endpoint, methods=["GET"]),
         Route("/api/planner", save_planner_endpoint, methods=["POST"]),
+        Route("/api/planner/generate", generate_planner_endpoint, methods=["POST"]),
         Route("/api/planner/reset", reset_planner_endpoint, methods=["POST"]),
         Route("/api/me", me_endpoint, methods=["GET"]),
         Route("/api/health", health, methods=["GET"]),

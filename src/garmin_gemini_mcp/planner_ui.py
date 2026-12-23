@@ -938,6 +938,259 @@ PLANNER_HTML = r"""<!DOCTYPE html>
       max-height: 110px;
     }
 
+    /* Phase B.1 Wizard Modal & Phase B.2 Adaptive Polish */
+    .dial-back-btn {
+      margin-top: 0.32rem;
+      align-self: flex-start;
+      background: #fffbeb;
+      color: #92400e;
+      border: 1px solid #fcd34d;
+      font-weight: 700;
+    }
+    .dial-back-btn:hover { background: #fef3c7; border-color: #f59e0b; }
+    .dial-back-btn.sev-red {
+      background: var(--danger-bg);
+      color: var(--danger-ink);
+      border-color: var(--danger-border);
+    }
+    .dial-back-btn.sev-red:hover { background: #fee2e2; }
+    .rf-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    .race-pills-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.3rem;
+    }
+    .race-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      font-size: 0.67rem;
+      font-weight: 700;
+      padding: 0.14rem 0.48rem;
+      border-radius: 999px;
+      border: 1px solid transparent;
+    }
+    .race-pill.prio-a { background: #dbeafe; color: #1e40af; border-color: #93c5fd; }
+    .race-pill.prio-b { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    .race-pill.prio-c { background: #f1f5f9; color: #334155; border-color: #cbd5e1; }
+    .cutback-tag {
+      font-size: 0.64rem;
+      font-weight: 700;
+      padding: 0.08rem 0.42rem;
+      border-radius: 999px;
+      background: #dcfce7;
+      color: #166534;
+      margin-left: 0.3rem;
+    }
+
+    #wizard-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.48);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 0.85rem;
+      z-index: 80;
+    }
+    #wizard-backdrop.open { display: flex; }
+    .wizard-modal {
+      width: min(560px, 100%);
+      max-height: 92vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 24px 48px rgba(15, 23, 42, 0.22);
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .wiz-head {
+      padding: 0.85rem 1rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    .wiz-head h2 { margin: 0; font-size: 1.02rem; }
+    .wiz-steps {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.3rem;
+      padding: 0.65rem 1rem;
+      background: var(--surface-soft);
+      border-bottom: 1px solid var(--border);
+    }
+    .wiz-step-pill {
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0.24rem 0.4rem;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .wiz-step-pill.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .wiz-step-pill.done { background: var(--primary-soft); color: var(--primary); border-color: var(--primary-border); }
+    .wiz-body {
+      padding: 0.95rem 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.8rem;
+      min-width: 0;
+    }
+    .wiz-label {
+      display: block;
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 0.32rem;
+    }
+    .wiz-input, .wiz-select {
+      width: 100%;
+      font-family: inherit;
+      font-size: 0.86rem;
+      padding: 0.46rem 0.6rem;
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      background: var(--surface);
+      color: var(--text);
+      min-width: 0;
+    }
+    .wiz-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.65rem;
+    }
+    .wiz-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.5rem;
+    }
+    @media (max-width: 480px) {
+      .wiz-grid-3 { grid-template-columns: 1fr; }
+    }
+    .wiz-pill-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.4rem;
+    }
+    @media (max-width: 420px) {
+      .wiz-pill-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .wiz-choice {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 0.48rem 0.55rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-align: center;
+      cursor: pointer;
+    }
+    .wiz-choice.active {
+      background: var(--primary-soft);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .wiz-focus-card {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      border-radius: 10px;
+      padding: 0.55rem 0.62rem;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 0.16rem;
+    }
+    .wiz-focus-card strong { font-size: 0.8rem; color: var(--text); }
+    .wiz-focus-card span { font-size: 0.7rem; color: var(--muted); font-weight: 500; }
+    .wiz-focus-card.active {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+    .wiz-focus-card.active strong { color: var(--primary); }
+    .wiz-days-row { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+    .wiz-days-row .wiz-choice { flex: 1; min-width: 44px; padding: 0.42rem 0.35rem; }
+    .wiz-check {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.81rem;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .wiz-check input { width: 16px; height: 16px; accent-color: var(--primary); flex-shrink: 0; }
+    .wiz-help { font-size: 0.71rem; color: var(--muted); margin-top: 0.22rem; }
+    .wiz-phase-bar {
+      display: flex;
+      height: 12px;
+      border-radius: 999px;
+      overflow: hidden;
+      gap: 2px;
+      background: var(--surface-soft);
+    }
+    .wiz-phase-seg.base { background: #3b82f6; }
+    .wiz-phase-seg.threshold { background: #f59e0b; }
+    .wiz-phase-seg.peak { background: #ef4444; }
+    .wiz-phase-seg.taper { background: #10b981; }
+    .wiz-phase-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem 0.8rem;
+      font-size: 0.73rem;
+      color: var(--muted);
+    }
+    .wiz-stats-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.45rem;
+    }
+    .wiz-stat {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.5rem 0.6rem;
+      text-align: center;
+    }
+    .wiz-stat-k { font-size: 0.66rem; font-weight: 700; text-transform: uppercase; color: var(--muted); }
+    .wiz-stat-v { font-family: 'JetBrains Mono', monospace; font-size: 0.92rem; font-weight: 700; color: var(--text); }
+    .wiz-wk1-list { display: flex; flex-direction: column; gap: 0.32rem; }
+    .wiz-wk1-item {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.4rem;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 0.38rem 0.55rem;
+      font-size: 0.76rem;
+    }
+    .wiz-foot {
+      padding: 0.75rem 1rem;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
     #toast {
       position: fixed;
       bottom: 18px;
@@ -984,8 +1237,9 @@ PLANNER_HTML = r"""<!DOCTYPE html>
     </div>
     <div class="header-actions">
       <button type="button" id="active-tone-badge" class="tone-badge-btn" popovertarget="tone-popover" title="Adjust Coach Tone Dial">Garmin/Strava 5/11</button>
+      <button type="button" class="primary" onclick="openPlanWizard()">Build My Plan</button>
       <button type="button" class="ghost" onclick="resetPlanner()">Reset Plan</button>
-      <button type="button" class="primary" onclick="toggleChat()">Ask Orren</button>
+      <button type="button" class="ghost" onclick="toggleChat()">Ask Orren</button>
     </div>
   </header>
 
@@ -1048,6 +1302,18 @@ PLANNER_HTML = r"""<!DOCTYPE html>
         <button type="submit" class="primary">Send</button>
       </form>
     </aside>
+  </div>
+
+  <div id="wizard-backdrop" role="dialog" aria-modal="true" aria-labelledby="wiz-title" onclick="if(event.target===this)closePlanWizard()">
+    <div class="wizard-modal">
+      <div class="wiz-head">
+        <h2 id="wiz-title">Build My Plan with Orren</h2>
+        <button type="button" class="xs ghost" onclick="closePlanWizard()">Close</button>
+      </div>
+      <div class="wiz-steps" id="wiz-steps-bar"></div>
+      <div class="wiz-body" id="wiz-body"></div>
+      <div class="wiz-foot" id="wiz-foot"></div>
+    </div>
   </div>
 
   <div id="toast"></div>
@@ -1202,7 +1468,8 @@ PLANNER_HTML = r"""<!DOCTYPE html>
     }
 
     function openWeek(wk, focusDate) {
-      const clamped = Math.max(1, Math.min(16, Number(wk) || 1));
+      const totalWeeks = ((plannerData && plannerData.schedule_weeks) || []).length || 16;
+      const clamped = Math.max(1, Math.min(totalWeeks, Number(wk) || 1));
       selectedWeek = clamped;
       if (focusDate) {
         expandedDates.add(focusDate);
@@ -1372,12 +1639,25 @@ PLANNER_HTML = r"""<!DOCTYPE html>
       toast('Plan reset to defaults');
     }
 
+    function triggerDialBackToday() {
+      const sug = plannerData && plannerData.dial_back_suggestion;
+      if (!sug || !sug.available || !sug.patch) return;
+      toggleChat(true);
+      addMsg('orren', sug.reason || 'Readiness looks fatigued today — here is a safer recovery swap.', sug.patch);
+      const box = document.getElementById('chat-msgs');
+      if (box) box.scrollTop = box.scrollHeight;
+    }
+
     function renderCommandStrip() {
       const cs = plannerData.command_strip || {};
       const rf = plannerData.red_flag || {};
+      const sug = plannerData.dial_back_suggestion || {};
       const rfEl = document.getElementById('red-flag-banner');
       if (rf.triggered) {
-        rfEl.textContent = 'Recovery Alert: ' + rf.message;
+        const btn = sug.available
+          ? `<button type="button" class="xs dial-back-btn sev-red" style="margin-top:0;" onclick="triggerDialBackToday()">Dial Back Today</button>`
+          : '';
+        rfEl.innerHTML = `<div class="rf-row"><span>Recovery Alert: ${esc(rf.message)}</span>${btn}</div>`;
         rfEl.classList.add('visible');
       } else {
         rfEl.classList.remove('visible');
@@ -1388,12 +1668,19 @@ PLANNER_HTML = r"""<!DOCTYPE html>
       const tw = cs.today_workout;
       const sampleTag = plannerData.sample_mode ? '<span class="sample-chip">Sample</span>' : '';
       const pct = Math.max(0, Math.min(100, Number(cs.weekly_volume_pct || 0)));
+      const dialBackBtn = sug.available
+        ? `<button type="button" class="xs dial-back-btn ${sug.severity === 'red' ? 'sev-red' : ''}" onclick="triggerDialBackToday()">Dial Back Today</button>`
+        : '';
+      const raceCardClick = !cs.race_date ? 'clickable" onclick="openPlanWizard()' : '';
+      const raceCardSub = !cs.race_date
+        ? `${esc(cs.race_name || 'Goal Race')} &middot; Tap to build plan`
+        : `${esc(cs.race_name || 'Goal Race')} &middot; ${esc(cs.distance || 'Marathon')} &middot; ${esc(formatShortDate(cs.race_date))}`;
 
       document.getElementById('hq-command-strip').innerHTML = `
-        <div class="cmd-card">
+        <div class="cmd-card ${raceCardClick}">
           <div class="cmd-kicker"><span>Race Countdown</span>${sampleTag}</div>
           <div class="cmd-value">${esc(cs.countdown_label || 'Add a race date')}</div>
-          <div class="cmd-sub">${esc(cs.race_name || 'Goal Race')} &middot; ${esc(cs.distance || 'Marathon')}${cs.race_date ? ' &middot; ' + esc(formatShortDate(cs.race_date)) : ''}</div>
+          <div class="cmd-sub">${raceCardSub}</div>
         </div>
         <div class="cmd-card">
           <div class="cmd-kicker"><span>Week ${esc(cs.current_week || 1)} &middot; ${esc(cs.current_phase || '')}</span><span class="mono">${pct}%</span></div>
@@ -1404,6 +1691,7 @@ PLANNER_HTML = r"""<!DOCTYPE html>
           <div class="cmd-kicker"><span>Readiness</span><span class="status-pill ${statusCls}">${esc(statusRaw)}</span></div>
           <div class="cmd-value mono">${esc(cs.resting_hr || 48)} bpm RHR</div>
           <div class="cmd-sub">${esc(cs.readiness_label || '')}</div>
+          ${dialBackBtn}
         </div>
         <button type="button" class="cmd-card clickable" onclick="jumpToTodayWorkout()">
           <div class="cmd-kicker"><span>Today's Workout</span>${tw ? `<span class="cat-chip chip-${esc(tw.category)}">${esc(tw.category_label)}</span>` : ''}</div>
@@ -1493,12 +1781,13 @@ PLANNER_HTML = r"""<!DOCTYPE html>
         </details>`;
       }).join('');
 
+      const totalWeeks = weeks.length || 16;
       container.innerHTML = `
         <div class="week-nav">
           <div class="week-nav-left">
             <button type="button" class="xs ghost" ${selectedWeek <= 1 ? 'disabled' : ''} onclick="openWeek(${selectedWeek - 1})">&larr; Previous</button>
             <select aria-label="Select training week" onchange="openWeek(Number(this.value))">${weekOptions}</select>
-            <button type="button" class="xs ghost" ${selectedWeek >= 16 ? 'disabled' : ''} onclick="openWeek(${selectedWeek + 1})">Next &rarr;</button>
+            <button type="button" class="xs ghost" ${selectedWeek >= totalWeeks ? 'disabled' : ''} onclick="openWeek(${selectedWeek + 1})">Next &rarr;</button>
           </div>
           <label class="tier-wrap">Plan Tier
             <select onchange="savePatch({meta:{tier:this.value}})">
@@ -1519,13 +1808,16 @@ PLANNER_HTML = r"""<!DOCTYPE html>
       const tier = meta.tier || 'intermediate';
       const isHalf = String(meta.distance || '').toLowerCase().includes('half');
       const currentWeek = (plannerData.command_strip && plannerData.command_strip.current_week) || 1;
-      const maxTarget = Math.max(...weeks.map(w => (isHalf ? w.half_vol[tier] : w.marathon_vol[tier]) || 0), 1);
+      const maxTarget = Math.max(
+        ...weeks.map(w => (w.target_miles != null && w.target_miles > 0 ? w.target_miles : (isHalf ? w.half_vol[tier] : w.marathon_vol[tier])) || 0),
+        1
+      );
 
       const sections = PHASE_ORDER.map(ph => {
         const phaseWeeks = weeks.filter(w => w.phase_key === ph.key);
         if (!phaseWeeks.length) return '';
         const cards = phaseWeeks.map(w => {
-          const targetVol = (isHalf ? w.half_vol[tier] : w.marathon_vol[tier]) || 0;
+          const targetVol = (w.target_miles != null && w.target_miles > 0 ? w.target_miles : (isHalf ? w.half_vol[tier] : w.marathon_vol[tier])) || 0;
           const pct = Math.min(100, Math.round((targetVol / maxTarget) * 100));
           const dots = (w.days || []).map(d => {
             const c = d.category || 'easy';
@@ -1536,14 +1828,19 @@ PLANNER_HTML = r"""<!DOCTYPE html>
           const longDay = (w.days || []).find(d => d.category === 'long' || d.category === 'race');
           const dateParts = String(w.dates || '').split(' to ');
           const dateLabel = dateParts.length === 2 ? `${formatShortDate(dateParts[0])} – ${formatShortDate(dateParts[1])}` : w.dates;
+          const racesHtml = Array.isArray(w.races) && w.races.length
+            ? `<div class="race-pills-row">${w.races.map(rc => `<span class="race-pill prio-${esc(String(rc.priority || 'B').toLowerCase())}">${esc(rc.priority)} Race &middot; ${esc(rc.name)}</span>`).join('')}</div>`
+            : '';
+          const cutbackTag = w.is_cutback ? '<span class="cutback-tag">Cutback</span>' : '';
           return `<article class="week-card ${w.week === currentWeek ? 'current' : ''}">
             <div class="wk-card-top">
               <div>
-                <div class="wk-card-title">Week ${w.week}${w.week === currentWeek ? ' <span class="today-badge">Now</span>' : ''}</div>
+                <div class="wk-card-title">Week ${w.week}${w.week === currentWeek ? ' <span class="today-badge">Now</span>' : ''}${cutbackTag}</div>
                 <div class="wk-card-dates mono">${esc(dateLabel)}</div>
               </div>
               <span class="mono" style="font-size:0.8rem;font-weight:700;color:var(--primary);">${targetVol} mi</span>
             </div>
+            ${racesHtml}
             <div class="vol-track"><div class="vol-fill" style="width:${pct}%"></div></div>
             <div class="wk-day-dots">${dots}</div>
             <div class="wk-highlights">
@@ -1867,6 +2164,288 @@ PLANNER_HTML = r"""<!DOCTYPE html>
       } catch (_err) {
         addMsg('orren', 'Network error — please try again.');
       }
+    }
+
+    /* Phase B.1 — 4-Step Personalized Plan Builder Wizard */
+    const WIZ_DISTANCES = ['5K', '10K', 'Half Marathon', 'Marathon', '50K / Trail', 'General Base'];
+    const WIZ_WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const WIZ_DEFAULT_WEEKS = { '5K': 8, '10K': 10, 'Half Marathon': 12, 'Marathon': 16, '50K / Trail': 16, 'General Base': 8 };
+    let wizStep = 1;
+    let wizPreview = null;
+    let wizLoading = false;
+    let wizState = {
+      distance: 'Marathon',
+      race_name: 'Goal Race',
+      race_date: '',
+      weeks: 16,
+      starting_weekly_miles: 20,
+      rhr: 48,
+      max_hr: 182,
+      goal_focus: 'pr',
+      run_days_per_week: 4,
+      long_run_day: 5,
+      quality_day: 3,
+      include_strength: true,
+      include_cross_training: true,
+      preserve_logged_actuals: true,
+      sync_a_race: true,
+    };
+
+    function openPlanWizard() {
+      const wd = (plannerData && plannerData.wizard_defaults) || {};
+      const cfg = wd.plan_config || {};
+      wizState = {
+        distance: WIZ_DISTANCES.includes(wd.distance) ? wd.distance : 'Marathon',
+        race_name: wd.race_name || 'Goal Race',
+        race_date: wd.race_date ? String(wd.race_date).slice(0, 10) : '',
+        weeks: Number(cfg.weeks) || ((plannerData && plannerData.schedule_weeks) || []).length || WIZ_DEFAULT_WEEKS[wd.distance] || 16,
+        starting_weekly_miles: Number(wd.recent_weekly_miles || cfg.starting_weekly_miles || 20),
+        rhr: Number(wd.rhr || 48),
+        max_hr: Number(wd.max_hr || 182),
+        goal_focus: cfg.goal_focus || 'pr',
+        run_days_per_week: Number(cfg.run_days_per_week || 4),
+        long_run_day: cfg.long_run_day != null ? Number(cfg.long_run_day) : 5,
+        quality_day: cfg.quality_day != null ? Number(cfg.quality_day) : 3,
+        include_strength: cfg.include_strength !== false,
+        include_cross_training: cfg.include_cross_training !== false,
+        preserve_logged_actuals: true,
+        sync_a_race: true,
+      };
+      wizStep = 1;
+      wizPreview = null;
+      document.getElementById('wizard-backdrop').classList.add('open');
+      renderWizard();
+    }
+
+    function closePlanWizard() {
+      document.getElementById('wizard-backdrop').classList.remove('open');
+    }
+
+    function wizSetDistance(d) {
+      wizState.distance = d;
+      if (!wizState.race_date || d === 'General Base') {
+        wizState.weeks = WIZ_DEFAULT_WEEKS[d] || 12;
+      }
+      if (d === 'General Base' && (!wizState.race_name || wizState.race_name === 'Goal Race')) {
+        wizState.race_name = 'Base Building Block';
+      }
+      renderWizard();
+    }
+
+    function wizOnRaceDateChange(val) {
+      wizState.race_date = val;
+      if (val) {
+        const rd = new Date(val + 'T00:00:00');
+        const now = new Date();
+        now.setHours(0, 0, 0, 0);
+        const diffDays = Math.round((rd - now) / 86400000);
+        const estWeeks = Math.max(4, Math.min(24, Math.ceil(diffDays / 7)));
+        if (!isNaN(estWeeks) && diffDays >= 21) {
+          wizState.weeks = estWeeks;
+        }
+      }
+      renderWizard();
+    }
+
+    async function wizGoToStep(step) {
+      wizStep = Math.max(1, Math.min(4, step));
+      if (wizStep === 4) {
+        wizPreview = null;
+        wizLoading = true;
+        renderWizard();
+        try {
+          const res = await fetch('/api/planner/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...wizState, preview_only: true }),
+          });
+          if (res.ok) {
+            wizPreview = await res.json();
+          } else {
+            toast('Could not preview plan');
+          }
+        } catch (_err) {
+          toast('Network error while previewing plan');
+        }
+        wizLoading = false;
+      }
+      renderWizard();
+    }
+
+    async function submitPlanWizard() {
+      wizLoading = true;
+      renderWizard();
+      try {
+        const res = await fetch('/api/planner/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...wizState, preview_only: false }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          toast(data.error || 'Could not generate plan');
+          wizLoading = false;
+          renderWizard();
+          return;
+        }
+        plannerData = data;
+        pushFeedbackByDate = {};
+        expandedDates.clear();
+        const cs = plannerData.command_strip || {};
+        selectedWeek = cs.current_week || 1;
+        if (cs.today_workout && cs.today_workout.date) expandedDates.add(cs.today_workout.date);
+        closePlanWizard();
+        setActiveView('week');
+        renderAll();
+        toast('Personalized plan generated!');
+      } catch (_err) {
+        toast('Network error while generating plan');
+      }
+      wizLoading = false;
+    }
+
+    function renderWizard() {
+      const labels = ['1. Goal', '2. Fitness', '3. Schedule', '4. Preview'];
+      document.getElementById('wiz-steps-bar').innerHTML = labels.map((lbl, i) => {
+        const idx = i + 1;
+        const cls = idx === wizStep ? 'active' : (idx < wizStep ? 'done' : '');
+        return `<div class="wiz-step-pill ${cls}">${esc(lbl)}</div>`;
+      }).join('');
+
+      const bodyEl = document.getElementById('wiz-body');
+      const footEl = document.getElementById('wiz-foot');
+      const wd = (plannerData && plannerData.wizard_defaults) || {};
+
+      if (wizStep === 1) {
+        const distBtns = WIZ_DISTANCES.map(d =>
+          `<button type="button" class="wiz-choice ${wizState.distance === d ? 'active' : ''}" onclick="wizSetDistance('${esc(d)}')">${esc(d)}</button>`
+        ).join('');
+        const isBase = wizState.distance === 'General Base';
+        bodyEl.innerHTML = `
+          <div>
+            <span class="wiz-label">Goal Distance</span>
+            <div class="wiz-pill-grid">${distBtns}</div>
+          </div>
+          <div>
+            <label class="wiz-label" for="wiz-race-name">${isBase ? 'Block Name' : 'Race Name'}</label>
+            <input id="wiz-race-name" class="wiz-input" type="text" value="${esc(wizState.race_name)}" oninput="wizState.race_name=this.value" placeholder="e.g. Spring Half Marathon" />
+          </div>
+          <div class="wiz-grid-2">
+            ${isBase ? '<div></div>' : `<div>
+              <label class="wiz-label" for="wiz-race-date">Race Date (optional)</label>
+              <input id="wiz-race-date" class="wiz-input" type="date" value="${esc(wizState.race_date)}" onchange="wizOnRaceDateChange(this.value)" />
+            </div>`}
+            <div>
+              <label class="wiz-label" for="wiz-weeks">Block Length (4&ndash;24 weeks)</label>
+              <input id="wiz-weeks" class="wiz-input mono" type="number" min="4" max="24" value="${esc(wizState.weeks)}" onchange="wizState.weeks=Math.max(4,Math.min(24,Number(this.value)||12))" />
+            </div>
+          </div>
+        `;
+      } else if (wizStep === 2) {
+        const recentNote = wd.recent_weekly_miles != null
+          ? `<div class="wiz-help">Auto-filled from your recent synced running average (${esc(wd.recent_weekly_miles)} miles/week).</div>`
+          : `<div class="wiz-help">Enter your comfortable recent average weekly mileage (6&ndash;100 miles).</div>`;
+        const focusCards = [
+          { id: 'finish', title: 'Finish Strong', sub: 'Gentle 5.5% ramp' },
+          { id: 'pr', title: 'Time Goal / PR', sub: 'Balanced 7.5% ramp' },
+          { id: 'high_performance', title: 'High-Performance', sub: 'Assertive 9% ramp' },
+        ].map(f =>
+          `<button type="button" class="wiz-focus-card ${wizState.goal_focus === f.id ? 'active' : ''}" onclick="wizState.goal_focus='${f.id}';renderWizard()">
+            <strong>${esc(f.title)}</strong>
+            <span>${esc(f.sub)}</span>
+          </button>`
+        ).join('');
+        bodyEl.innerHTML = `
+          <div>
+            <label class="wiz-label" for="wiz-start-mi">Current Weekly Mileage</label>
+            <input id="wiz-start-mi" class="wiz-input mono" type="number" min="6" max="100" step="0.5" value="${esc(wizState.starting_weekly_miles)}" onchange="wizState.starting_weekly_miles=Math.max(6,Math.min(100,Number(this.value)||20))" />
+            ${recentNote}
+          </div>
+          <div class="wiz-grid-2">
+            <div>
+              <label class="wiz-label" for="wiz-rhr">Resting Heart Rate (bpm)</label>
+              <input id="wiz-rhr" class="wiz-input mono" type="number" min="30" max="110" value="${esc(wizState.rhr)}" onchange="wizState.rhr=Math.max(30,Math.min(110,Number(this.value)||48))" />
+            </div>
+            <div>
+              <label class="wiz-label" for="wiz-maxhr">Max Heart Rate (bpm)</label>
+              <input id="wiz-maxhr" class="wiz-input mono" type="number" min="120" max="230" value="${esc(wizState.max_hr)}" onchange="wizState.max_hr=Math.max(120,Math.min(230,Number(this.value)||182))" />
+            </div>
+          </div>
+          <div>
+            <span class="wiz-label">Goal Focus</span>
+            <div class="wiz-grid-3">${focusCards}</div>
+          </div>
+        `;
+      } else if (wizStep === 3) {
+        const dayBtns = [3, 4, 5, 6, 7].map(n =>
+          `<button type="button" class="wiz-choice ${wizState.run_days_per_week === n ? 'active' : ''}" onclick="wizState.run_days_per_week=${n};renderWizard()">${n}</button>`
+        ).join('');
+        const lrOpts = WIZ_WEEKDAYS.map((d, idx) => `<option value="${idx}" ${wizState.long_run_day === idx ? 'selected' : ''}>${d}</option>`).join('');
+        const qOpts = WIZ_WEEKDAYS.map((d, idx) => `<option value="${idx}" ${wizState.quality_day === idx ? 'selected' : ''}>${d}</option>`).join('');
+        bodyEl.innerHTML = `
+          <div>
+            <span class="wiz-label">Run Days Per Week</span>
+            <div class="wiz-days-row">${dayBtns}</div>
+          </div>
+          <div class="wiz-grid-2">
+            <div>
+              <label class="wiz-label" for="wiz-lr-day">Preferred Long Run Day</label>
+              <select id="wiz-lr-day" class="wiz-select" onchange="wizState.long_run_day=Number(this.value)">${lrOpts}</select>
+            </div>
+            <div>
+              <label class="wiz-label" for="wiz-q-day">Preferred Quality Workout Day</label>
+              <select id="wiz-q-day" class="wiz-select" onchange="wizState.quality_day=Number(this.value)">${qOpts}</select>
+            </div>
+          </div>
+          <label class="wiz-check"><input type="checkbox" ${wizState.include_strength ? 'checked' : ''} onchange="wizState.include_strength=this.checked" /> Include Strength &amp; Mobility sessions</label>
+          <label class="wiz-check"><input type="checkbox" ${wizState.include_cross_training ? 'checked' : ''} onchange="wizState.include_cross_training=this.checked" /> Include Cross-Training session</label>
+          <label class="wiz-check"><input type="checkbox" ${wizState.preserve_logged_actuals ? 'checked' : ''} onchange="wizState.preserve_logged_actuals=this.checked" /> Keep existing logged runs, effort &amp; notes on matching dates</label>
+          <label class="wiz-check"><input type="checkbox" ${wizState.sync_a_race ? 'checked' : ''} onchange="wizState.sync_a_race=this.checked" /> Sync Goal A-Race to Home page countdown</label>
+        `;
+      } else {
+        if (wizLoading || !wizPreview) {
+          bodyEl.innerHTML = `<div style="padding:1.2rem;text-align:center;color:var(--muted);font-size:0.86rem;">Building your personalized preview&hellip;</div>`;
+        } else {
+          const total = Math.max(1, wizPreview.total_weeks || 1);
+          const barSegs = (wizPreview.phase_summary || []).map(ps =>
+            `<div class="wiz-phase-seg ${esc(ps.phase_key)}" style="flex:${ps.weeks}" title="${esc(ps.phase)}: ${ps.weeks} weeks"></div>`
+          ).join('');
+          const leg = (wizPreview.phase_summary || []).map(ps =>
+            `<span><strong>${esc(ps.phase)}:</strong> ${ps.weeks} week${ps.weeks === 1 ? '' : 's'}</span>`
+          ).join('');
+          const wk1 = (wizPreview.week1_days || []).map(d =>
+            `<div class="wiz-wk1-item">
+               <strong style="min-width:74px;">${esc(d.day)}</strong>
+               <span class="cat-chip chip-${esc(d.category)}">${esc(d.category_label)}</span>
+               <span style="flex:1;min-width:140px;">${esc(d.planned)}</span>
+             </div>`
+          ).join('');
+          bodyEl.innerHTML = `
+            <div class="wiz-stats-row">
+              <div class="wiz-stat"><div class="wiz-stat-k">Block Length</div><div class="wiz-stat-v">${esc(wizPreview.total_weeks)} weeks</div></div>
+              <div class="wiz-stat"><div class="wiz-stat-k">Start &rarr; Peak</div><div class="wiz-stat-v">${esc(wizPreview.start_miles)} &rarr; ${esc(wizPreview.peak_miles)}</div></div>
+              <div class="wiz-stat"><div class="wiz-stat-k">Run Days</div><div class="wiz-stat-v">${esc(wizState.run_days_per_week)} / week</div></div>
+            </div>
+            <div>
+              <span class="wiz-label">Phase Progression</span>
+              <div class="wiz-phase-bar">${barSegs}</div>
+              <div class="wiz-phase-legend" style="margin-top:0.35rem;">${leg}</div>
+            </div>
+            <div>
+              <span class="wiz-label">Sample Week 1</span>
+              <div class="wiz-wk1-list">${wk1}</div>
+            </div>
+          `;
+        }
+      }
+
+      const backBtn = wizStep > 1
+        ? `<button type="button" class="ghost" ${wizLoading ? 'disabled' : ''} onclick="wizGoToStep(${wizStep - 1})">&larr; Back</button>`
+        : `<button type="button" class="ghost" onclick="closePlanWizard()">Cancel</button>`;
+      const nextBtn = wizStep < 4
+        ? `<button type="button" class="primary" onclick="wizGoToStep(${wizStep + 1})">Next &rarr;</button>`
+        : `<button type="button" class="primary" ${wizLoading ? 'disabled' : ''} onclick="submitPlanWizard()">${wizLoading ? 'Generating…' : 'Generate My Plan'}</button>`;
+      footEl.innerHTML = backBtn + nextBtn;
     }
 
     renderToneUI();
