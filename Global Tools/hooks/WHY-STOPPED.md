@@ -34,4 +34,5 @@ Session Guard also shows occasional one-time reminders without stopping your tur
 
 ## Where It Lives & How It Fails
 - **Script:** `Global Tools/hooks/session-guard.py` (pure Python stdlib, fails open as `{}` on any error so it can never lock you out).
+- **Anti-loop safety:** Only gates fresh `USER_INPUT` turns (never interrupting background-task wakeups, subagent replies, or plan→execute transitions) and includes an anti-loop breaker so it cannot terminate the same turn twice.
 - **Config:** `.agents/hooks.json` (project) and `~/.gemini/config/hooks.json` (global, installed via `Global Tools/install-global.ps1`).

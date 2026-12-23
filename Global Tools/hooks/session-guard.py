@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,8 @@ HEAVY_STEPS = 40
 BUCKET2_BYTES = 250_000
 BUCKET2_STEPS = 50
 MAX_HOOK_NUDGES = 2
+TAIL_READ_BYTES = 16_384
+TERMINATE_COOLDOWN_SECONDS = 10.0
 WHY_STOPPED_PATH = Path(__file__).resolve().with_name("WHY-STOPPED.md")
 WHY_STOPPED_URI = WHY_STOPPED_PATH.as_uri()
 
@@ -47,6 +50,31 @@ def _get_transcript_bytes(transcript_path: str) -> int:
     except OSError:
         pass
     return 0
+
+
+def _inspect_transcript_tail(transcript_path: str) -> dict[str, Any] | None:
+    """Return the parsed JSON object from the last non-empty JSONL line, or None."""
+    if not transcript_path:
+        return None
+    try:
+        p = Path(transcript_path)
+        if not p.is_file():
+            return None
+        size = p.stat().st_size
+        if size <= 0:
+            return None
+        with p.open("rb") as fh:
+            fh.seek(max(0, size - TAIL_READ_BYTES))
+            chunk = fh.read()
+        for raw_line in reversed(chunk.decode("utf-8", errors="replace").splitlines()):
+            line = raw_line.strip()
+            if not line:
+                continue
+            obj = json.loads(line)
+            return obj if isinstance(obj, dict) else None
+    except (OSError, ValueError):
+        return None
+    return None
 
 
 def _resolve_state_path(artifact_dir: str, state_path: Path | None) -> Path | None:
@@ -77,7 +105,11 @@ def _save_state(path: Path | None, state: dict[str, Any]) -> None:
         pass
 
 
-def evaluate_payload(payload: dict[str, Any], state_path: Path | None = None) -> dict[str, Any]:
+def evaluate_payload(
+    payload: dict[str, Any],
+    state_path: Path | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
     """Evaluate a PreInvocation payload and return a strict hook result dict."""
     if not isinstance(payload, dict):
         return {}
@@ -100,11 +132,64 @@ def evaluate_payload(payload: dict[str, Any], state_path: Path | None = None) ->
     except (TypeError, ValueError):
         initial_num_steps = 0
 
+    # Layer 1: Only gate fresh USER_INPUT turns. Background-task wakeups,
+    # subagent replies, plan->execute handoffs, and post-error retries are skipped.
+    tail = _inspect_transcript_tail(transcript_path)
+    if isinstance(tail, dict) and "type" in tail and tail.get("type") != "USER_INPUT":
+        return {}
+
     transcript_bytes = _get_transcript_bytes(transcript_path)
     kb = round(transcript_bytes / 1024)
 
+    resolved_state_path = _resolve_state_path(artifact_dir, state_path)
+    state = _load_state(resolved_state_path)
+    conv_state = state.get(conversation_id)
+    if not isinstance(conv_state, dict):
+        conv_state = {}
+
+    current_now = time.time() if now is None else float(now)
+    user_step_index: int | None = None
+    if (
+        isinstance(tail, dict)
+        and tail.get("type") == "USER_INPUT"
+        and isinstance(tail.get("step_index"), int)
+    ):
+        user_step_index = tail["step_index"]
+
+    def _should_skip_terminate() -> bool:
+        # Layer 2: Same USER_INPUT step index can only be terminated once.
+        if (
+            user_step_index is not None
+            and conv_state.get("last_blocked_user_step") == user_step_index
+        ):
+            return True
+        # Layer 3: Rapid-retry cooldown fallback when no JSONL step index is present.
+        last_ts = conv_state.get("last_terminate_ts")
+        if (
+            conv_state.get("last_terminate_input") == last_user_input
+            and last_ts is not None
+        ):
+            try:
+                elapsed = current_now - float(last_ts)
+                if 0.0 <= elapsed < TERMINATE_COOLDOWN_SECONDS:
+                    return True
+            except (TypeError, ValueError):
+                pass
+        return False
+
+    def _record_terminate() -> None:
+        conv_state["last_terminate_input"] = last_user_input
+        conv_state["last_terminate_ts"] = current_now
+        if user_step_index is not None:
+            conv_state["last_blocked_user_step"] = user_step_index
+        state[conversation_id] = conv_state
+        _save_state(resolved_state_path, state)
+
     # Rule A — Broken /compact Guard (Hard-Stop at 0 tokens)
     if BROKEN_COMPACT_RE.match(last_user_input):
+        if _should_skip_terminate():
+            return {}
+        _record_terminate()
         return {
             "injectSteps": [
                 {
@@ -133,6 +218,9 @@ def evaluate_payload(payload: dict[str, Any], state_path: Path | None = None) ->
     is_escape = bool(ESCAPE_RE.search(last_user_input))
 
     if is_heavy_chat and is_heavy_model and not is_escape:
+        if _should_skip_terminate():
+            return {}
+        _record_terminate()
         return {
             "injectSteps": [
                 {
@@ -152,11 +240,6 @@ def evaluate_payload(payload: dict[str, Any], state_path: Path | None = None) ->
         }
 
     inject_steps: list[dict[str, Any]] = []
-    resolved_state_path = _resolve_state_path(artifact_dir, state_path)
-    state = _load_state(resolved_state_path)
-    conv_state = state.get(conversation_id)
-    if not isinstance(conv_state, dict):
-        conv_state = {}
     handoff_bucket = int(conv_state.get("handoff_bucket", 0) or 0)
     hook_nudge_count = int(conv_state.get("hook_nudge_count", 0) or 0)
     state_dirty = False
