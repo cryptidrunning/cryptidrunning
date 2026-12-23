@@ -25,13 +25,13 @@ Before writing code, output a compact **Ambition Brief** (using `templates/AMBIT
    - **Depth:** What would a top-1% practitioner start from (rawest data, real method/tool) that wasn't requested?
    - **Range:** One unexpected second lens (e.g., retention, monetization, mobile friction, physiology, security).
    - **Outside Judge:** The objective external proof (tests, live metrics, real evals — never let the model grade its own homework).
-3. **Re-Engineered Prompt (2 Tiers — Human Picks):**
-   - **Tier A (Focused / Today):** Tight, KISS version shippable in 1 session.
-   - **Tier B (Combined Ambition):** Elevated version combining user intuition + SME/tooling ceiling.
+3. **Re-Engineered Prompt (One Clear Recommendation):**
+   - Give **one** sharp, elevated prompt combining the user's domain intuition + SME/tooling ceiling.
+   - **No artificial A/B upsells:** Only offer a second option when there is a *genuine* trade-off (e.g., paid cost, breaking change, or multi-hour scope difference).
 4. **User Coaching Note ("What You Just Learned"):**
    - **2–3 crisp bullets** explaining *why* the rewritten prompt is stronger (the mental model, tool, or pattern behind it) so the user's own ambition and prompting skill level up every cycle.
 
 ## Guardrails
-- **Pause before executing** — wait for the user to pick **Tier A**, **Tier B**, or their own blend.
+- **Pause before executing** — wait for the user's go-ahead (or tweaks) before building.
 - **Respect project constraints** ($0 free tier, KISS UI, privacy/security) unless explicitly flagging a trade-off.
 - **No overlap with `proactive-advisor.md`:** `proactive-advisor.md` scans the whole project *between cycles* to pick *what* to build next; `ambition-rewriter.md` elevates *how ambitiously* we frame a specific prompt right before building it.

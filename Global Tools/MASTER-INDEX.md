@@ -36,6 +36,7 @@
 | File | What It's For | When NOT to Load |
 | :--- | :--- | :--- |
 | [core/3-maintain/prompt-audit.md](./core/3-maintain/prompt-audit.md) | `/doctor prompt-audit` checklist for pruning bloat, vague triggers & weak guardrails | Skip during urgent bug fixes |
+| [core/3-maintain/industry-benchmark.md](./core/3-maintain/industry-benchmark.md) | Quarterly 5-point AI framework audit against industry standards | Skip during routine feature delivery |
 
 ---
 
@@ -63,6 +64,7 @@
 | [templates/rules/code-style.md](./templates/rules/code-style.md) | Modular KISS code-style rule (`.agents/rules/`) | Skip for non-code docs |
 | [templates/rules/testing.md](./templates/rules/testing.md) | Modular testing & `tmp_path` isolation rule (`.agents/rules/`) | Skip for non-code docs |
 | [templates/hooks-example.json](./templates/hooks-example.json) | Example `hooks.json` for post-edit verification reminders | Only needed when setting up automated hooks |
+| [templates/eval-runner-template.py](./templates/eval-runner-template.py) | Reusable zero-dependency Outside-Judge AI eval harness starter | Skip for non-AI projects |
 | [templates/SKILL-global-bootstrap.md](./templates/SKILL-global-bootstrap.md) | Antigravity global skill (`~/.gemini/config/skills/global-tools/SKILL.md`) | Only needed when installing/updating global discovery |
 
 ## CLI Tools, Prompts & Setup Scripts
