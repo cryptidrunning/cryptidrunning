@@ -47,6 +47,15 @@ class Settings(BaseModel):
     encryption_key: str | None = Field(default=None)
     daily_chat_limit: int = Field(default=0, ge=0)
     alpha_mode: bool = Field(default=False)
+    admin_user_ids: str | None = Field(default=None)
+    admin_token: str | None = Field(default=None)
+
+    @property
+    def admin_user_ids_list(self) -> list[str]:
+        """Return list of owner user IDs parsed from ADMIN_USER_IDS."""
+        if not self.admin_user_ids:
+            return []
+        return [u.strip() for u in self.admin_user_ids.split(",") if u.strip()]
 
     @property
     def auth0_web_login_enabled(self) -> bool:
@@ -149,6 +158,8 @@ class Settings(BaseModel):
             encryption_key=os.getenv("ENCRYPTION_KEY") or None,
             daily_chat_limit=daily_chat_limit,
             alpha_mode=alpha_mode,
+            admin_user_ids=os.getenv("ADMIN_USER_IDS") or None,
+            admin_token=os.getenv("ADMIN_TOKEN") or None,
         )
 
 

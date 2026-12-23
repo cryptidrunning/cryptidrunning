@@ -6,11 +6,7 @@ Last reviewed: 2026-12-22
 
 ## 1. Active Proposals (Max 3, Ranked)
 
-| # | Proposal | Lens | Impact | Effort | Cost | Why Now | Proof of Done |
-| :- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | **Interactive Workout Calendar & Multi-Race A/B/C Cycle View in Web UI** | User Activation + Differentiation | High | M | $0 | Garmin Web/SSO persistence and 1-click workout pushing are now live. A minimalist list-type cycle calendar showing A/B/C races, active training blocks, and direct push-to-Garmin buttons turns Orren from a chat window into a full coaching product that justifies future paid tiers. | Web UI displays multiple A/B/C race cycles with block-by-block focus lists and lets users trigger workout preview/push for any planned session. |
-| 2 | **Post-Run Automated Readiness & Execution Debrief Card** | User Friction + Core Insight | High | S | $0 | Runners want immediate factual interpretation right after syncing a workout (planned vs. actual pace/HR + sleep/stress/HRV factors) without typing a prompt. Surfacing a compact auto-debrief card above chat on latest activity sync delivers Runna/Coros-grade polish. | Loading Web UI after a new synced run renders a 1-glance execution summary (delta vs. target + recovery context + 1-line next-step call) in <150 words. |
-| 3 | **Alpha Tester Invite & Usage Telemetry Dashboard for Monetization Validation** | Product + Reliability | Med-High | S | $0 | `public.feature_signals` is live in Supabase; adding a lightweight owner-only view (`GET /api/admin/signals` UI tab or report script) showing weekly top topics, workout pushes, and active Alpha testers turns real usage into prioritized build decisions before launching paid tiers. | Owner can view 7-day ranked feature asks, active tester count, and workout-push counts with zero PII or raw prompts exposed. |
+*(All 3 proposals from 2026-12-22 have been shipped! Ready for next trajectory review.)*
 
 ## 2. Founder Questions (Input Needed to Shape Next Cycle)
 1. **Calendar layout priority:** For the A/B/C race list calendar, do you want it directly inside a collapsed drawer on the main landing page or as a dedicated tab next to Account & Setup?
@@ -20,12 +16,16 @@ Last reviewed: 2026-12-22
 ## 3. Skill & Structure Add-Ons
 - [x] Added `Global Tools/core/0-strategy/proactive-advisor.md` + `Global Tools/templates/SUGGESTIONS-template.md` + registered in `Global Tools/MASTER-INDEX.md`.
 - [x] Added `Global Tools/hooks/session-guard.py` (0-token `PreInvocation` hook), `core/2-principles/session-handoff.md`, and `core/2-principles/hooks-playbook.md` (with **Hook Nudge** detection + `proactive-advisor.md` integration).
-- [ ] **Hook Nudge:** Want a 0-token `PreToolUse` **Secret-Leak Blocker** hook in `.agents/hooks.json` so API keys/tokens can never be accidentally written into committed files or git commands?
+- [x] **Hook Nudge:** Built 0-token `PreToolUse` **Secret-Leak Blocker** hook (`Global Tools/hooks/secret-guard.py`) wired into `.agents/hooks.json`, `Global Tools/hooks/hooks.json`, and `install-global.ps1`.
 - [x] Run `powershell -ExecutionPolicy Bypass -File ".\Global Tools\install-global.ps1"` to sync `Global Tools` and register the global `session-guard` hook in `~/.gemini/config/hooks.json`.
 
 ## 4. Decision Log
 | Date | Proposal | Status | Reason / Notes |
 | :--- | :--- | :--- | :--- |
+| 2026-12-22 | PreToolUse Secret-Leak Blocker Hook | Accepted | Shipped `Global Tools/hooks/secret-guard.py` (0-token `PreToolUse`, pure stdlib, fail-open, redacted deny reasons) + unit tests + global installer wiring. |
+| 2026-12-22 | Interactive Workout Calendar & Multi-Race A/B/C Cycle View | Accepted | Shipped A/B/C cycle pills, countdowns, delete/add-session routes, and inline Preview/Push-to-Garmin buttons inside the collapsed `Race Cycles & Workout Calendar (A/B/C)` card. |
+| 2026-12-22 | Post-Run Automated Readiness & Execution Debrief Card | Accepted | Shipped `build_post_run_debrief`, `GET /api/debrief/latest`, and compact `<150`-word debrief card above chat with GREEN/YELLOW readiness badge and recovery context. |
+| 2026-12-22 | Alpha Tester Telemetry Dashboard (`GET /api/admin/signals`) | Accepted | Shipped owner-gated telemetry endpoint (`ADMIN_TOKEN` / `ADMIN_USER_IDS`) + Account & Setup panel showing 7-day active testers, workout pushes, and ranked zero-PII topics. |
 | 2026-12-22 | Keepalive + 60s Onboarding Checklist | Accepted | Founder focus: Web UI primary product (future monetization). Shipped `.github/workflows/keepalive.yml` + auto-hiding 3-step onboarding card. |
 | 2026-12-22 | Anonymized Feature-Signal Logger | Accepted | Shipped `public.feature_signals` (RLS, zero PII/raw prompts) + `GET /api/feature-signals`. |
 | 2026-12-22 | Persisted Encrypted Garmin Web/SSO Tokens | Accepted | Core differentiator: bidirectional workout pushing to Garmin vs. read-only Garmin/Strava MCPs. |

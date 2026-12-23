@@ -501,3 +501,208 @@ def build_rpg_stats(activities: list[dict[str, Any]]) -> dict[str, Any]:
         "unlocked_count": sum(1 for a in achievements if a["unlocked"]),
         "total_achievements": len(achievements),
     }
+
+
+def _format_pace_per_mi(distance_m: float, duration_s: float) -> str | None:
+    if distance_m <= 0 or duration_s <= 0:
+        return None
+    sec_per_mi = duration_s / (distance_m / METERS_PER_MILE)
+    mins = int(sec_per_mi // 60)
+    secs = int(round(sec_per_mi % 60))
+    if secs == 60:
+        mins += 1
+        secs = 0
+    return f"{mins}:{secs:02d}/mi"
+
+
+def _is_running_activity(activity: dict[str, Any]) -> bool:
+    atype = activity.get("activityType")
+    if isinstance(atype, dict):
+        key = str(atype.get("typeKey") or "").lower()
+    else:
+        key = str(atype or "").lower()
+    return "run" in key or "trail" in key or "treadmill" in key
+
+
+def build_post_run_debrief(
+    activities: list[dict[str, Any]],
+    *,
+    sleep: dict[str, Any] | list[Any] | None = None,
+    hrv: dict[str, Any] | list[Any] | None = None,
+    training_readiness: dict[str, Any] | list[Any] | None = None,
+    last_rpe: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a compact (<150 word) post-run execution & readiness debrief from latest Garmin data."""
+    if not activities:
+        return {"available": False}
+
+    running_acts = [a for a in activities if isinstance(a, dict) and _is_running_activity(a)]
+    pool = running_acts if running_acts else [a for a in activities if isinstance(a, dict)]
+    if not pool:
+        return {"available": False}
+
+    latest = pool[0]
+    prior = pool[1:10]
+
+    dist_m = float(latest.get("distance") or 0.0)
+    dur_s = float(latest.get("duration") or 0.0)
+    elev_m = float(latest.get("elevationGain") or 0.0)
+    avg_hr_raw = latest.get("averageHR")
+    avg_hr = int(round(float(avg_hr_raw))) if avg_hr_raw else None
+    dist_mi = round(dist_m / METERS_PER_MILE, 2)
+    dur_min = round(dur_s / 60.0, 1)
+    pace_mi = _format_pace_per_mi(dist_m, dur_s)
+    dt = _parse_dt(latest)
+    act_date = dt.date().isoformat() if dt else str(latest.get("startTimeLocal") or "")[:10] or None
+    act_name = str(latest.get("activityName") or "Latest Run")
+
+    # Execution delta vs. recent baseline (up to 9 prior runs)
+    prior_dists = [float(a.get("distance") or 0.0) / METERS_PER_MILE for a in prior if float(a.get("distance") or 0.0) > 0]
+    prior_hrs = [float(a.get("averageHR")) for a in prior if a.get("averageHR")]
+    delta_parts: list[str] = []
+    if prior_dists and dist_mi > 0:
+        avg_dist = sum(prior_dists) / len(prior_dists)
+        diff_dist = dist_mi - avg_dist
+        sign = "+" if diff_dist >= 0 else ""
+        delta_parts.append(f"{sign}{diff_dist:.1f} mi vs. {avg_dist:.1f} mi avg")
+    if prior_hrs and avg_hr is not None:
+        base_hr = sum(prior_hrs) / len(prior_hrs)
+        diff_hr = int(round(avg_hr - base_hr))
+        sign = "+" if diff_hr >= 0 else ""
+        delta_parts.append(f"{sign}{diff_hr} bpm vs. {int(round(base_hr))} bpm avg")
+    execution_delta = " | ".join(delta_parts) if delta_parts else "First synced baseline run."
+
+    # Recovery context extraction
+    sleep_score: int | None = None
+    sleep_hours: float | None = None
+    if isinstance(sleep, dict):
+        daily = sleep.get("dailySleepDTO") if isinstance(sleep.get("dailySleepDTO"), dict) else sleep
+        scores = daily.get("sleepScores") if isinstance(daily.get("sleepScores"), dict) else {}
+        overall = scores.get("overall") if isinstance(scores.get("overall"), dict) else {}
+        raw_score = overall.get("value") or daily.get("sleepScore")
+        if raw_score is not None:
+            try:
+                sleep_score = int(round(float(raw_score)))
+            except (TypeError, ValueError):
+                pass
+        raw_sleep_s = daily.get("sleepTimeSeconds")
+        if raw_sleep_s is not None:
+            try:
+                sleep_hours = round(float(raw_sleep_s) / 3600.0, 1)
+            except (TypeError, ValueError):
+                pass
+
+    hrv_avg: int | None = None
+    hrv_status: str | None = None
+    if isinstance(hrv, dict):
+        summary = hrv.get("hrvSummary") if isinstance(hrv.get("hrvSummary"), dict) else hrv
+        if summary.get("lastNightAvg") is not None:
+            try:
+                hrv_avg = int(round(float(summary["lastNightAvg"])))
+            except (TypeError, ValueError):
+                pass
+        if summary.get("status"):
+            hrv_status = str(summary["status"]).upper()
+
+    readiness_score: int | None = None
+    readiness_level: str | None = None
+    tr_obj = training_readiness[0] if isinstance(training_readiness, list) and training_readiness else training_readiness
+    if isinstance(tr_obj, dict):
+        if tr_obj.get("score") is not None:
+            try:
+                readiness_score = int(round(float(tr_obj["score"])))
+            except (TypeError, ValueError):
+                pass
+        if tr_obj.get("level"):
+            readiness_level = str(tr_obj["level"]).upper()
+
+    feel = str(last_rpe.get("feel") or "").lower() if isinstance(last_rpe, dict) else ""
+    rpe_val: int | None = None
+    if isinstance(last_rpe, dict) and last_rpe.get("rpe") is not None:
+        try:
+            rpe_val = int(last_rpe["rpe"])
+        except (TypeError, ValueError):
+            pass
+
+    recovery_parts: list[str] = []
+    if sleep_score is not None or sleep_hours is not None:
+        s_bits = []
+        if sleep_score is not None:
+            s_bits.append(f"score {sleep_score}")
+        if sleep_hours is not None:
+            s_bits.append(f"{sleep_hours}h")
+        recovery_parts.append(f"Sleep {', '.join(s_bits)}")
+    if hrv_avg is not None or hrv_status:
+        h_str = f"HRV {hrv_avg} ms" if hrv_avg is not None else "HRV"
+        if hrv_status:
+            h_str += f" ({hrv_status})"
+        recovery_parts.append(h_str)
+    if readiness_score is not None:
+        r_str = f"Readiness {readiness_score}"
+        if readiness_level:
+            r_str += f" ({readiness_level})"
+        recovery_parts.append(r_str)
+    if feel or rpe_val is not None:
+        f_bits = []
+        if rpe_val is not None:
+            f_bits.append(f"RPE {rpe_val}/5")
+        if feel:
+            f_bits.append(feel)
+        recovery_parts.append("Feel " + " ".join(f_bits))
+    recovery_context = " · ".join(recovery_parts) if recovery_parts else "No sleep/HRV recovery data synced for today."
+
+    flagged = (
+        (hrv_status in ("LOW", "POOR"))
+        or (sleep_score is not None and sleep_score < 65)
+        or (readiness_score is not None and readiness_score < 45)
+        or feel == "cooked"
+        or (rpe_val is not None and rpe_val >= 5)
+    )
+    readiness_status = "YELLOW" if flagged else "GREEN"
+
+    if readiness_status == "YELLOW":
+        next_step = "Recovery is flagged — swap intensity for easy Z1–Z2 jogging or rest today."
+    else:
+        next_step = "Recovery looks steady — green light to proceed with your next scheduled session."
+
+    metric_bits = [f"{dist_mi} mi", f"{dur_min} min"]
+    if pace_mi:
+        metric_bits.append(pace_mi)
+    if avg_hr is not None:
+        metric_bits.append(f"{avg_hr} bpm")
+    summary_text = (
+        f"{act_name} ({' · '.join(metric_bits)}). "
+        f"Delta: {execution_delta}. "
+        f"Recovery: {recovery_context}. "
+        f"Next step: {next_step}"
+    )
+    # Hard safety cap under 150 words
+    words = summary_text.split()
+    if len(words) > 145:
+        summary_text = " ".join(words[:145]) + "..."
+
+    return {
+        "available": True,
+        "readiness_status": readiness_status,
+        "activity_name": act_name,
+        "date": act_date,
+        "distance_mi": dist_mi,
+        "duration_min": dur_min,
+        "pace_per_mi": pace_mi,
+        "avg_hr": avg_hr,
+        "elevation_gain_m": round(elev_m, 1),
+        "execution_delta": execution_delta,
+        "recovery_context": recovery_context,
+        "next_step": next_step,
+        "summary_text": summary_text,
+        "word_count": len(summary_text.split()),
+        "recovery": {
+            "sleep_score": sleep_score,
+            "sleep_hours": sleep_hours,
+            "hrv_avg": hrv_avg,
+            "hrv_status": hrv_status,
+            "training_readiness_score": readiness_score,
+            "training_readiness_level": readiness_level,
+            "last_rpe": last_rpe if isinstance(last_rpe, dict) else None,
+        },
+    }

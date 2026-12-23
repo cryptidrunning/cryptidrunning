@@ -74,8 +74,9 @@
 | File | What It's For | When NOT to Load |
 | :--- | :--- | :--- |
 | [hooks/session-guard.py](./hooks/session-guard.py) | 0-token `PreInvocation` hook: blocks `/compact + text` and heavy-model bloat, nudges `handoff` and new hooks | Invoked automatically by `hooks.json` |
+| [hooks/secret-guard.py](./hooks/secret-guard.py) | 0-token `PreToolUse` hook: blocks hardcoded API keys, tokens, private keys, and DB passwords before write/exec | Invoked automatically by `hooks.json` |
 | [hooks/WHY-STOPPED.md](./hooks/WHY-STOPPED.md) | Friendly plain-English guide explaining why Session Guard pauses a turn at 0 tokens & how to proceed | Only read if Session Guard stopped your turn |
-| [hooks/hooks.json](./hooks/hooks.json) | Antigravity lifecycle hook config wiring `session-guard.py` | Installed globally by `install-global.ps1` |
+| [hooks/hooks.json](./hooks/hooks.json) | Antigravity lifecycle hook config wiring `session-guard.py` and `secret-guard.py` | Installed globally by `install-global.ps1` |
 | [new-project.ps1](./new-project.ps1) | 1-command scaffolder (`-Name`, `-Packs`) for any new software or non-software project | Only when bootstrapping a new project |
 | [pack-context.ps1](./pack-context.ps1) | Bundles a secret-scrubbed `<2,500`-token Relay Packet to clipboard for free web chats or fresh IDE sessions | Skip when continuing an active short chat |
 | [doctor.ps1](./doctor.ps1) | Outside Judge linter: checks links, core purity, registry completeness & `BRAIN.md` budget | Run after editing `Global Tools` or `BRAIN.md` |

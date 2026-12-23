@@ -20,10 +20,11 @@ $SkillDst = Join-Path $SkillDir "SKILL.md"
 (Get-Content -Raw -Path $SkillSrc).Replace("C:\Users\Chris\Documents\Global Tools", $TargetDir) |
     Set-Content -Path $SkillDst -Encoding UTF8
 
-Write-Host "3. Registering global session-guard hook at: $env:USERPROFILE\.gemini\config\hooks.json"
+Write-Host "3. Registering global hooks (session-guard, secret-guard) at: $env:USERPROFILE\.gemini\config\hooks.json"
 $HooksDst = Join-Path $env:USERPROFILE ".gemini\config\hooks.json"
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $HooksDst) | Out-Null
 $GuardScript = Join-Path $TargetDir "hooks\session-guard.py"
+$SecretGuardScript = Join-Path $TargetDir "hooks\secret-guard.py"
 $GuardSpec = [ordered]@{
     PreInvocation = @(
         [ordered]@{
@@ -33,19 +34,40 @@ $GuardSpec = [ordered]@{
         }
     )
 }
+$SecretGuardSpec = [ordered]@{
+    PreToolUse = @(
+        [ordered]@{
+            matcher = "edit_file|write_file|run_command"
+            hooks   = @(
+                [ordered]@{
+                    type    = "command"
+                    command = "python `"$SecretGuardScript`""
+                    timeout = 5
+                }
+            )
+        }
+    )
+}
 if (Test-Path $HooksDst) {
     $rawHooks = Get-Content -Raw -Encoding UTF8 $HooksDst
     if ([string]::IsNullOrWhiteSpace($rawHooks)) {
-        $hooksObj = [ordered]@{ "session-guard" = $GuardSpec }
+        $hooksObj = [ordered]@{
+            "session-guard" = $GuardSpec
+            "secret-guard"  = $SecretGuardSpec
+        }
     } else {
         $hooksObj = $rawHooks | ConvertFrom-Json
         if ($null -eq $hooksObj -or ($hooksObj -isnot [PSCustomObject])) {
             throw "Existing hooks.json at $HooksDst is not a JSON object; aborting merge."
         }
         $hooksObj | Add-Member -NotePropertyName "session-guard" -NotePropertyValue $GuardSpec -Force
+        $hooksObj | Add-Member -NotePropertyName "secret-guard" -NotePropertyValue $SecretGuardSpec -Force
     }
 } else {
-    $hooksObj = [ordered]@{ "session-guard" = $GuardSpec }
+    $hooksObj = [ordered]@{
+        "session-guard" = $GuardSpec
+        "secret-guard"  = $SecretGuardSpec
+    }
 }
 $hooksJson = $hooksObj | ConvertTo-Json -Depth 10
 [System.IO.File]::WriteAllText($HooksDst, $hooksJson, [System.Text.UTF8Encoding]::new($false))
@@ -54,5 +76,5 @@ Write-Host "`n[DONE] Global Tools installed!"
 Write-Host "  - Standalone library: $TargetDir"
 Write-Host "  - Master Index:       $TargetDir\MASTER-INDEX.md"
 Write-Host "  - Global Skill:       $SkillDst"
-Write-Host "  - Global Hook:        $HooksDst (session-guard)"
+Write-Host "  - Global Hooks:       $HooksDst (session-guard, secret-guard)"
 Write-Host "`nIn any new Antigravity chat, say: 'Use global-tools to bootstrap [ProjectName].'"

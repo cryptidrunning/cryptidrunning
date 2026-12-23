@@ -382,6 +382,62 @@ class EncryptedUserStore:
             "top_topics": ranked,
         }
 
+    def summarize_admin_telemetry(self, days: int = 7) -> dict[str, Any]:
+        """Return anonymized owner telemetry counts over `days` (zero PII or raw prompts)."""
+        safe_days = max(1, min(90, int(days)))
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=safe_days)).isoformat()
+        sig_summary = self.summarize_feature_signals(days=safe_days)
+
+        if self._is_postgres:
+            with self._connect_postgres() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT COUNT(*) FROM public.user_credentials WHERE updated_at >= %s",
+                        (cutoff,),
+                    )
+                    active_testers = int((cur.fetchone() or (0,))[0])
+                    cur.execute("SELECT COUNT(*) FROM public.user_credentials")
+                    total_testers = int((cur.fetchone() or (0,))[0])
+                    cur.execute(
+                        "SELECT COUNT(*) FROM public.feature_signals "
+                        "WHERE topic = %s AND created_at >= %s",
+                        ("workout_pushed_live", cutoff),
+                    )
+                    workout_pushes = int((cur.fetchone() or (0,))[0])
+        else:
+            with self._connect_sqlite() as conn:
+                active_testers = int(
+                    (
+                        conn.execute(
+                            "SELECT COUNT(*) FROM user_credentials WHERE updated_at >= ?",
+                            (cutoff,),
+                        ).fetchone()
+                        or (0,)
+                    )[0]
+                )
+                total_testers = int(
+                    (conn.execute("SELECT COUNT(*) FROM user_credentials").fetchone() or (0,))[0]
+                )
+                workout_pushes = int(
+                    (
+                        conn.execute(
+                            "SELECT COUNT(*) FROM feature_signals "
+                            "WHERE topic = ? AND created_at >= ?",
+                            ("workout_pushed_live", cutoff),
+                        ).fetchone()
+                        or (0,)
+                    )[0]
+                )
+
+        return {
+            "window_days": sig_summary["window_days"],
+            "active_testers": active_testers,
+            "total_registered_testers": total_testers,
+            "workout_pushes": workout_pushes,
+            "total_signals": sig_summary["total_signals"],
+            "top_topics": sig_summary["top_topics"],
+        }
+
 
 _SIGNAL_RULES: list[tuple[str, str, tuple[str, ...]]] = [
     ("workout_push", "workouts", ("push", "schedule", "garmin workout", "create workout", "intervals", "threshold", "tempo", "strides")),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import html
 import json
 import re
@@ -13,7 +14,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from .analytics import analyze_running_history, build_rpg_stats, build_year_in_sport
+from .analytics import analyze_running_history, build_post_run_debrief, build_rpg_stats, build_year_in_sport
 from .auth0_web import Auth0WebAuth
 from .config import Settings
 from .connector import GarminConnector
@@ -501,6 +502,48 @@ INDEX_HTML = """<!DOCTYPE html>
     .block-name { font-weight: 700; font-size: 0.88rem; color: var(--text); }
     .block-dates { font-size: 0.76rem; color: var(--muted); font-weight: 600; }
     .block-focus { font-size: 0.83rem; color: #475569; margin-top: 0.2rem; }
+    .session-list { list-style: none; margin: 0.55rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.45rem; }
+    .session-item {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+      padding: 0.5rem 0.65rem; display: flex; flex-direction: column; gap: 0.35rem;
+    }
+    .session-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .session-title { font-size: 0.82rem; font-weight: 700; color: var(--text); }
+    .session-summary { font-size: 0.77rem; color: var(--muted); }
+    .session-actions { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
+    .session-actions input[type="date"] { font: inherit; font-size: 0.75rem; padding: 0.24rem 0.4rem; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); }
+    .session-actions button { padding: 0.25rem 0.58rem; font-size: 0.74rem; }
+    .cycle-pills { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.65rem; }
+    .cycle-pill {
+      display: inline-flex; align-items: center; gap: 0.35rem;
+      padding: 0.3rem 0.65rem; border-radius: 999px; border: 1px solid var(--border-strong);
+      background: var(--surface); color: var(--text); font-size: 0.78rem; font-weight: 600; cursor: pointer;
+    }
+    .cycle-pill.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .debrief-card {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid #10b981;
+      border-radius: 14px;
+      padding: 0.85rem 1rem;
+      margin-bottom: 0.9rem;
+      box-shadow: var(--shadow-sm);
+    }
+    .debrief-card.visible { display: block; }
+    .debrief-card.yellow { border-left-color: #d97706; }
+    .debrief-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.35rem; }
+    .debrief-title { font-size: 0.88rem; font-weight: 700; color: var(--text); }
+    .debrief-pill { font-size: 0.7rem; font-weight: 700; padding: 0.16rem 0.5rem; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.04em; }
+    .debrief-pill.green { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+    .debrief-pill.yellow { background: #fffbeb; color: #92400e; border: 1px solid #fcd34d; }
+    .debrief-line { font-size: 0.82rem; color: #334155; margin: 0.22rem 0; line-height: 1.4; }
+    .debrief-actions { display: flex; gap: 0.45rem; margin-top: 0.5rem; flex-wrap: wrap; }
+    .debrief-actions button { padding: 0.26rem 0.65rem; font-size: 0.75rem; }
+    .telemetry-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; margin: 0.6rem 0; }
+    .telemetry-kpi { background: var(--surface-soft); border: 1px solid var(--border); border-radius: 8px; padding: 0.5rem; text-align: center; }
+    .telemetry-kpi .num { font-size: 1.05rem; font-weight: 700; color: var(--text); }
+    .telemetry-kpi .lbl { font-size: 0.7rem; color: var(--muted); }
     .death-clock-wrap {
       display: none;
       margin-top: 0.75rem;
@@ -621,6 +664,20 @@ INDEX_HTML = """<!DOCTYPE html>
       <ul id="onboarding-steps" class="onboarding-steps"></ul>
     </section>
 
+    <section id="debrief-card" class="debrief-card" aria-label="Latest Run Debrief">
+      <div class="debrief-head">
+        <span id="debrief-title" class="debrief-title">Latest Run Debrief</span>
+        <span id="debrief-pill" class="debrief-pill green">GREEN</span>
+      </div>
+      <p id="debrief-metrics" class="debrief-line"></p>
+      <p id="debrief-recovery" class="debrief-line"></p>
+      <p id="debrief-next" class="debrief-line"><strong>Next:</strong> </p>
+      <div class="debrief-actions">
+        <button type="button" onclick="askAboutDebrief()">Ask Orren</button>
+        <button type="button" class="secondary" onclick="dismissDebrief()">Dismiss</button>
+      </div>
+    </section>
+
     <section class="messenger" aria-label="Coach Orren Chat">
       <div class="messenger-bar">
         <div class="messenger-title">
@@ -675,12 +732,14 @@ INDEX_HTML = """<!DOCTYPE html>
 
     <section class="library" aria-label="Setup Races and Running Help">
       <details class="lib-card" id="cycles-card">
-        <summary>Setup Races</summary>
+        <summary>Race Cycles &amp; Workout Calendar (A/B/C)</summary>
         <div class="lib-body">
+          <div id="cycle-pills" class="cycle-pills"></div>
           <div class="cycle-bar">
             <select id="cycle-select" onchange="renderSelectedCycle()"></select>
             <span id="cycle-prio" class="prio-badge prio-A">A Race</span>
             <span id="cycle-race-meta" style="font-size:0.8rem; color:var(--muted);"></span>
+            <button type="button" class="secondary" id="cycle-delete-btn" onclick="deleteSelectedCycle()" style="margin-left:auto; padding:0.25rem 0.6rem; font-size:0.74rem;">Remove</button>
           </div>
           <ul id="block-list" class="block-list"></ul>
           <details style="margin-top:0.8rem;">
@@ -907,6 +966,15 @@ INDEX_HTML = """<!DOCTYPE html>
         <div id="auth-status" class="msg"></div>
       </details>
     </div>
+
+    <div class="section" id="owner-telemetry-section" style="display:none;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+        <h3 style="margin:0;">7. Owner Telemetry (7-Day, Zero PII)</h3>
+        <button type="button" class="secondary" style="padding:0.25rem 0.6rem; font-size:0.74rem;" onclick="loadOwnerTelemetry()">Refresh</button>
+      </div>
+      <span class="help" style="display:block; margin-top:0.25rem;">Aggregated counts only — no emails, user IDs, or raw prompts.</span>
+      <div id="owner-telemetry-body" class="help" style="margin-top:0.5rem;">Click Refresh to load signals.</div>
+    </div>
   </aside>
 
   <script>
@@ -1081,6 +1149,85 @@ INDEX_HTML = """<!DOCTYPE html>
             `<li class="onboarding-step"><span>${d.auth0_web_login_enabled ? '2.' : '1.'} Paste your Garmin Personal API Key (read-only, no password)</span><button type="button" onclick="toggleDrawer(true)">Open Setup</button></li>` +
             `<li class="onboarding-step"><span>${d.auth0_web_login_enabled ? '3.' : '2.'} Optional: Connect Garmin Web/SSO to push workouts to your watch</span><button type="button" class="secondary" onclick="toggleDrawer(true)">Connect</button></li>`;
         }
+      }
+
+      const ownerSec = document.getElementById('owner-telemetry-section');
+      if (ownerSec) {
+        if (d.is_owner) {
+          ownerSec.style.display = 'block';
+          loadOwnerTelemetry();
+        } else {
+          ownerSec.style.display = 'none';
+        }
+      }
+    }
+
+    let latestDebriefData = null;
+
+    async function loadLatestDebrief() {
+      const card = document.getElementById('debrief-card');
+      if (!card) return;
+      try {
+        const res = await fetch('/api/debrief/latest');
+        if (!res.ok) { card.classList.remove('visible'); return; }
+        const d = await res.json();
+        if (!d || !d.available) { card.classList.remove('visible'); return; }
+        latestDebriefData = d;
+        const isYellow = d.readiness_status === 'YELLOW';
+        card.classList.toggle('yellow', isYellow);
+        card.classList.add('visible');
+        document.getElementById('debrief-title').textContent = `Latest Run: ${d.activity_name || 'Run'}${d.date ? ' (' + d.date + ')' : ''}`;
+        const pill = document.getElementById('debrief-pill');
+        pill.className = 'debrief-pill ' + (isYellow ? 'yellow' : 'green');
+        pill.textContent = isYellow ? 'EASY / CAUTION' : 'GREEN';
+        const bits = [`${d.distance_mi} mi`, `${d.duration_min} min`];
+        if (d.pace_per_mi) bits.push(d.pace_per_mi);
+        if (d.avg_hr) bits.push(`${d.avg_hr} bpm`);
+        document.getElementById('debrief-metrics').textContent = `${bits.join(' · ')} — ${d.execution_delta || ''}`;
+        document.getElementById('debrief-recovery').textContent = `Recovery: ${d.recovery_context || ''}`;
+        document.getElementById('debrief-next').innerHTML = `<strong>Next:</strong> ${escapeHtml(d.next_step || '')}`;
+      } catch (_) {
+        card.classList.remove('visible');
+      }
+    }
+
+    function dismissDebrief() {
+      const card = document.getElementById('debrief-card');
+      if (card) card.classList.remove('visible');
+    }
+
+    function askAboutDebrief() {
+      const input = document.getElementById('prompt');
+      if (!input) return;
+      const name = (latestDebriefData && latestDebriefData.activity_name) || 'my latest run';
+      input.value = `Give me a deeper coaching read on ${name} and adjust my next workout based on today's recovery.`;
+      input.focus();
+    }
+
+    async function loadOwnerTelemetry() {
+      const box = document.getElementById('owner-telemetry-body');
+      if (!box) return;
+      try {
+        const res = await fetch('/api/admin/signals?days=7');
+        if (!res.ok) { box.textContent = 'Owner access required.'; return; }
+        const d = await res.json();
+        const topics = (d.top_topics || []).slice(0, 6);
+        const rows = topics.length
+          ? `<ul style="margin:0.4rem 0 0; padding-left:1.1rem; font-size:0.8rem;">` +
+            topics.map(t => `<li><strong>${escapeHtml(t.topic)}</strong>: ${t.count} (${t.share_pct}%)</li>`).join('') +
+            `</ul>`
+          : `<div style="font-size:0.79rem; color:var(--muted);">No signals recorded in the last ${d.window_days || 7} days.</div>`;
+        box.innerHTML = `
+          <div class="telemetry-kpis">
+            <div class="telemetry-kpi"><div class="num">${d.active_testers ?? 0}</div><div class="lbl">Active (7d)</div></div>
+            <div class="telemetry-kpi"><div class="num">${d.workout_pushes ?? 0}</div><div class="lbl">Pushes (7d)</div></div>
+            <div class="telemetry-kpi"><div class="num">${d.total_signals ?? 0}</div><div class="lbl">Signals (7d)</div></div>
+          </div>
+          <div style="font-size:0.78rem; color:var(--muted); margin-bottom:0.2rem;">Registered testers: ${d.total_registered_testers ?? 0}</div>
+          ${rows}
+        `;
+      } catch (_) {
+        box.textContent = 'Unable to load telemetry.';
       }
     }
 
@@ -1257,6 +1404,24 @@ INDEX_HTML = """<!DOCTYPE html>
 
     let cyclesCache = [];
 
+    function daysUntilDate(isoDate) {
+      if (!isoDate) return '';
+      const target = new Date(isoDate + 'T00:00:00');
+      if (Number.isNaN(target.getTime())) return '';
+      const now = new Date();
+      now.setHours(0, 0, 0, 0);
+      const diff = Math.round((target - now) / 86400000);
+      if (diff === 0) return ' • Race day!';
+      if (diff > 0) return ` • ${diff}d out`;
+      return ` • ${Math.abs(diff)}d ago`;
+    }
+
+    function selectCycleByIdx(idx) {
+      const sel = document.getElementById('cycle-select');
+      if (sel) sel.value = String(idx);
+      renderSelectedCycle();
+    }
+
     async function loadCycles() {
       try {
         const res = await fetch('/api/cycles');
@@ -1272,20 +1437,68 @@ INDEX_HTML = """<!DOCTYPE html>
     function renderSelectedCycle() {
       const idx = parseInt(document.getElementById('cycle-select').value, 10) || 0;
       const c = cyclesCache[idx];
-      if (!c) return;
+      const pillsEl = document.getElementById('cycle-pills');
+      if (pillsEl) {
+        pillsEl.innerHTML = cyclesCache.map((cy, i) =>
+          `<button type="button" class="cycle-pill ${i === idx ? 'active' : ''}" onclick="selectCycleByIdx(${i})">${escapeHtml(cy.priority || 'A')} &middot; ${escapeHtml(cy.name)}</button>`
+        ).join('');
+      }
+      if (!c) {
+        document.getElementById('block-list').innerHTML = '';
+        return;
+      }
       const badge = document.getElementById('cycle-prio');
       badge.className = 'prio-badge prio-' + (c.priority || 'A');
       badge.textContent = c.priority === 'A' ? 'A Race — Full Build' : (c.priority === 'B' ? 'B Race — Tune-Up' : 'C Race — Standalone');
-      document.getElementById('cycle-race-meta').textContent = c.race_date ? `Target: ${c.race_date}` : '';
-      document.getElementById('block-list').innerHTML = (c.blocks || []).map(b => `
-        <li class="block-item">
+      document.getElementById('cycle-race-meta').textContent = c.race_date ? `Target: ${c.race_date}${daysUntilDate(c.race_date)}` : '';
+
+      const blockList = document.getElementById('block-list');
+      blockList.innerHTML = '';
+      for (const b of (c.blocks || [])) {
+        const li = document.createElement('li');
+        li.className = 'block-item';
+        let sessionsHtml = '';
+        if (Array.isArray(b.sessions) && b.sessions.length) {
+          const items = b.sessions.map(s => {
+            const cid = 'wk-' + (++workoutCardSeq);
+            workoutRegistry[cid] = { workout: s.workout, schedule_date: s.schedule_date || '' };
+            return `
+              <li class="session-item">
+                <div class="session-head">
+                  <span class="session-title">${escapeHtml(s.day ? s.day + ': ' : '')}${escapeHtml(s.title || (s.workout && s.workout.name) || 'Workout')}</span>
+                  <div class="session-actions">
+                    <input type="date" id="${cid}-date" value="${escapeHtml(s.schedule_date || '')}" title="Garmin Calendar date" />
+                    <button type="button" class="secondary" onclick="previewOrPushWorkout('${cid}', true)">Preview</button>
+                    <button type="button" id="${cid}-push-btn" onclick="previewOrPushWorkout('${cid}', false)">Push to Garmin</button>
+                  </div>
+                </div>
+                ${s.summary ? `<div class="session-summary">${escapeHtml(s.summary)}</div>` : ''}
+                <div id="${cid}-preview" class="workout-preview-box"></div>
+                <div id="${cid}-status" class="msg" style="margin-top:0;"></div>
+              </li>
+            `;
+          }).join('');
+          sessionsHtml = `<ul class="session-list">${items}</ul>`;
+        }
+        li.innerHTML = `
           <div class="block-top">
             <span class="block-name">${escapeHtml(b.name)}</span>
             <span class="block-dates">${escapeHtml(b.weeks || '')}</span>
           </div>
           <div class="block-focus">${escapeHtml(b.focus || '')}${b.target ? ' &bull; <strong>' + escapeHtml(b.target) + '</strong>' : ''}</div>
-        </li>
-      `).join('');
+          ${sessionsHtml}
+        `;
+        blockList.appendChild(li);
+      }
+    }
+
+    async function deleteSelectedCycle() {
+      const idx = parseInt(document.getElementById('cycle-select').value, 10) || 0;
+      const c = cyclesCache[idx];
+      if (!c || !c.id) return;
+      const res = await fetch(`/api/cycles/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
+      if (!res.ok) return;
+      await loadCycles();
     }
 
     async function addCycle() {
@@ -1293,15 +1506,32 @@ INDEX_HTML = """<!DOCTYPE html>
       const priority = document.getElementById('new-cycle-prio').value;
       const race_date = document.getElementById('new-cycle-date').value || null;
       if (!name) return;
+      const starterSession = {
+        id: 'starter-session-1',
+        day: 'Tue',
+        title: `${name} — Aerobic Strides`,
+        summary: '30m easy + 4x20s relaxed strides',
+        workout: {
+          name: `${name} Easy + Strides`,
+          sport: 'running',
+          steps: [
+            { kind: 'step', step_type: 'warmup', end_condition: 'time', duration_seconds: 1800, target_type: 'heart_rate_zone', target_zone: 2 },
+            { kind: 'repeat', iterations: 4, steps: [
+              { kind: 'step', step_type: 'interval', end_condition: 'time', duration_seconds: 20, target_type: 'no_target' },
+              { kind: 'step', step_type: 'recovery', end_condition: 'time', duration_seconds: 60, target_type: 'no_target' }
+            ]}
+          ]
+        }
+      };
       const blocks = priority === 'A'
         ? [
-            { name: 'Block 1: Aerobic Base & Ramp', weeks: 'Weeks 1–4', focus: 'Easy volume + strides + 2x/wk light sub-threshold', target: 'Progressive volume' },
-            { name: 'Block 2: Sub-Threshold & Durability', weeks: 'Weeks 5–10', focus: '2x/wk sub-threshold + HR-guided long runs', target: 'Peak aerobic load' },
-            { name: 'Block 3: Race-Specific Sharpening', weeks: 'Weeks 11–14', focus: 'Goal-pace blocks inside long runs', target: 'Race specificity' },
-            { name: 'Block 4: Taper & Race Week', weeks: 'Weeks 15–16', focus: 'Volume drop 25–40%, maintain light rhythm', target: 'Fresh legs' }
+            { name: 'Block 1: Aerobic Base & Ramp', weeks: 'Weeks 1–4', focus: 'Easy volume + strides + 2x/wk light sub-threshold', target: 'Progressive volume', sessions: [starterSession] },
+            { name: 'Block 2: Sub-Threshold & Durability', weeks: 'Weeks 5–10', focus: '2x/wk sub-threshold + HR-guided long runs', target: 'Peak aerobic load', sessions: [] },
+            { name: 'Block 3: Race-Specific Sharpening', weeks: 'Weeks 11–14', focus: 'Goal-pace blocks inside long runs', target: 'Race specificity', sessions: [] },
+            { name: 'Block 4: Taper & Race Week', weeks: 'Weeks 15–16', focus: 'Volume drop 25–40%, maintain light rhythm', target: 'Fresh legs', sessions: [] }
           ]
         : [
-            { name: priority === 'B' ? 'Tune-Up Integration' : 'Standalone Focus Block', weeks: '2–4 Weeks', focus: 'Slots into main season without disrupting A-race durability', target: 'Controlled effort' }
+            { name: priority === 'B' ? 'Tune-Up Integration' : 'Standalone Focus Block', weeks: '2–4 Weeks', focus: 'Slots into main season without disrupting A-race durability', target: 'Controlled effort', sessions: [starterSession] }
           ];
       await fetch('/api/cycles', {
         method: 'POST',
@@ -1673,6 +1903,7 @@ INDEX_HTML = """<!DOCTYPE html>
     calcFuel();
     calcVdot();
     loadCycles();
+    loadLatestDebrief();
     refreshHealth();
   </script>
 </body>
@@ -1929,6 +2160,7 @@ def create_web_app(
                 "status": "ok",
                 "service": "Cryptid Running's Coach: Orren",
                 "user_id": user_id,
+                "is_owner": _is_owner_request(request, user_id),
                 "garmin_email": raw_email or None,
                 "garmin_user_name": user_name,
                 "last_synced_at": last_synced,
@@ -2114,6 +2346,22 @@ def create_web_app(
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=500)
 
+    def _is_owner_request(request: Request, user_id: str) -> bool:
+        if settings.admin_token:
+            supplied = request.headers.get("x-admin-token", "")
+            if supplied and hmac.compare_digest(supplied, settings.admin_token):
+                return True
+        if settings.admin_user_ids_list and user_id in settings.admin_user_ids_list:
+            return True
+        if (
+            not settings.alpha_mode
+            and not settings.admin_token
+            and not settings.admin_user_ids_list
+            and user_id == "default"
+        ):
+            return True
+        return False
+
     DEFAULT_CYCLES = [
         {
             "id": "spring-2027-marathon",
@@ -2121,10 +2369,123 @@ def create_web_app(
             "priority": "A",
             "race_date": "2027-04-17",
             "blocks": [
-                {"name": "Block 1: Base & Safe Ramp", "weeks": "Weeks 1–4 (Dec–Jan)", "focus": "Ramp 40 -> 65 mi/wk, 2x sub-threshold, HR-paced trail long runs", "target": "40–65 mi/wk"},
-                {"name": "Block 2: Sub-Threshold & B-Race 5K", "weeks": "Weeks 5–11 (Jan–Mar)", "focus": "Sustained sub-threshold + strides + Bond Brothers 5K (B Race, Mar 6)", "target": "60–65 mi/wk"},
-                {"name": "Block 3: Marathon-Specific Blocks", "weeks": "Weeks 12–15 (Mar–Apr)", "focus": "2x6 mi MP, 6x5K MP, 3x15 min LT", "target": "60–65 mi/wk"},
-                {"name": "Block 4: Clean 12–14 Day Taper", "weeks": "Weeks 16–17 (Apr)", "focus": "Protect freshness — no all-out long efforts inside 14 days", "target": "35–45 mi/wk"},
+                {
+                    "name": "Block 1: Base & Safe Ramp",
+                    "weeks": "Weeks 1–4 (Dec–Jan)",
+                    "focus": "Ramp 40 -> 65 mi/wk, 2x sub-threshold, HR-paced trail long runs",
+                    "target": "40–65 mi/wk",
+                    "sessions": [
+                        {
+                            "id": "b1-sub-t",
+                            "day": "Tue",
+                            "title": "Sub-Threshold 3x6 min",
+                            "summary": "15m warmup + 3x(6m @ 158–164 bpm / 90s easy) + 10m cooldown",
+                            "workout": {
+                                "name": "Sub-Threshold 3x6min",
+                                "sport": "running",
+                                "steps": [
+                                    {"kind": "step", "step_type": "warmup", "end_condition": "time", "duration_seconds": 900, "target_type": "no_target"},
+                                    {"kind": "repeat", "iterations": 3, "steps": [
+                                        {"kind": "step", "step_type": "interval", "end_condition": "time", "duration_seconds": 360, "target_type": "heart_rate_range", "target_min": 158, "target_max": 164},
+                                        {"kind": "step", "step_type": "recovery", "end_condition": "time", "duration_seconds": 90, "target_type": "no_target"},
+                                    ]},
+                                    {"kind": "step", "step_type": "cooldown", "end_condition": "time", "duration_seconds": 600, "target_type": "no_target"},
+                                ],
+                            },
+                        },
+                        {
+                            "id": "b1-long-hr",
+                            "day": "Sun",
+                            "title": "HR-Paced Aerobic Long Run",
+                            "summary": "90m steady Zone 2 aerobic endurance",
+                            "workout": {
+                                "name": "Aerobic Long Run 90m",
+                                "sport": "running",
+                                "steps": [
+                                    {"kind": "step", "step_type": "interval", "end_condition": "time", "duration_seconds": 5400, "target_type": "heart_rate_zone", "target_zone": 2},
+                                ],
+                            },
+                        },
+                    ],
+                },
+                {
+                    "name": "Block 2: Sub-Threshold & B-Race 5K",
+                    "weeks": "Weeks 5–11 (Jan–Mar)",
+                    "focus": "Sustained sub-threshold + strides + Bond Brothers 5K (B Race, Mar 6)",
+                    "target": "60–65 mi/wk",
+                    "sessions": [
+                        {
+                            "id": "b2-cruise",
+                            "day": "Thu",
+                            "title": "Cruise Threshold 4x8 min",
+                            "summary": "15m warmup + 4x(8m @ 160–166 bpm / 90s easy) + 10m cooldown",
+                            "workout": {
+                                "name": "Cruise Threshold 4x8min",
+                                "sport": "running",
+                                "steps": [
+                                    {"kind": "step", "step_type": "warmup", "end_condition": "time", "duration_seconds": 900, "target_type": "no_target"},
+                                    {"kind": "repeat", "iterations": 4, "steps": [
+                                        {"kind": "step", "step_type": "interval", "end_condition": "time", "duration_seconds": 480, "target_type": "heart_rate_range", "target_min": 160, "target_max": 166},
+                                        {"kind": "step", "step_type": "recovery", "end_condition": "time", "duration_seconds": 90, "target_type": "no_target"},
+                                    ]},
+                                    {"kind": "step", "step_type": "cooldown", "end_condition": "time", "duration_seconds": 600, "target_type": "no_target"},
+                                ],
+                            },
+                        },
+                    ],
+                },
+                {
+                    "name": "Block 3: Marathon-Specific Blocks",
+                    "weeks": "Weeks 12–15 (Mar–Apr)",
+                    "focus": "2x6 mi MP, 6x5K MP, 3x15 min LT",
+                    "target": "60–65 mi/wk",
+                    "sessions": [
+                        {
+                            "id": "b3-mp-lt",
+                            "day": "Wed",
+                            "title": "LT Blocks 3x15 min",
+                            "summary": "15m warmup + 3x(15m @ 162–168 bpm / 3m easy) + 10m cooldown",
+                            "workout": {
+                                "name": "LT Blocks 3x15min",
+                                "sport": "running",
+                                "steps": [
+                                    {"kind": "step", "step_type": "warmup", "end_condition": "time", "duration_seconds": 900, "target_type": "no_target"},
+                                    {"kind": "repeat", "iterations": 3, "steps": [
+                                        {"kind": "step", "step_type": "interval", "end_condition": "time", "duration_seconds": 900, "target_type": "heart_rate_range", "target_min": 162, "target_max": 168},
+                                        {"kind": "step", "step_type": "recovery", "end_condition": "time", "duration_seconds": 180, "target_type": "no_target"},
+                                    ]},
+                                    {"kind": "step", "step_type": "cooldown", "end_condition": "time", "duration_seconds": 600, "target_type": "no_target"},
+                                ],
+                            },
+                        },
+                    ],
+                },
+                {
+                    "name": "Block 4: Clean 12–14 Day Taper",
+                    "weeks": "Weeks 16–17 (Apr)",
+                    "focus": "Protect freshness — no all-out long efforts inside 14 days",
+                    "target": "35–45 mi/wk",
+                    "sessions": [
+                        {
+                            "id": "b4-sharpen",
+                            "day": "Tue",
+                            "title": "Taper Sharpen 4x3 min",
+                            "summary": "15m easy + 4x(3m smooth MP / 2m jog) + 10m cooldown",
+                            "workout": {
+                                "name": "Taper Sharpen 4x3min",
+                                "sport": "running",
+                                "steps": [
+                                    {"kind": "step", "step_type": "warmup", "end_condition": "time", "duration_seconds": 900, "target_type": "heart_rate_zone", "target_zone": 2},
+                                    {"kind": "repeat", "iterations": 4, "steps": [
+                                        {"kind": "step", "step_type": "interval", "end_condition": "time", "duration_seconds": 180, "target_type": "heart_rate_zone", "target_zone": 3},
+                                        {"kind": "step", "step_type": "recovery", "end_condition": "time", "duration_seconds": 120, "target_type": "no_target"},
+                                    ]},
+                                    {"kind": "step", "step_type": "cooldown", "end_condition": "time", "duration_seconds": 600, "target_type": "no_target"},
+                                ],
+                            },
+                        },
+                    ],
+                },
             ],
         },
         {
@@ -2133,8 +2494,53 @@ def create_web_app(
             "priority": "C",
             "race_date": "2027-08-15",
             "blocks": [
-                {"name": "Post-Marathon Recovery", "weeks": "Weeks 1–3 (May)", "focus": "Easy aerobic jogging, zero pressure, restore legs", "target": "25–35 mi/wk"},
-                {"name": "Speed & Mile Economy", "weeks": "Weeks 4–12 (Jun–Aug)", "focus": "Short track reps (200m–800m), strides, sub-threshold maintenance", "target": "40–50 mi/wk"},
+                {
+                    "name": "Post-Marathon Recovery",
+                    "weeks": "Weeks 1–3 (May)",
+                    "focus": "Easy aerobic jogging, zero pressure, restore legs",
+                    "target": "25–35 mi/wk",
+                    "sessions": [
+                        {
+                            "id": "m1-easy",
+                            "day": "Wed",
+                            "title": "Easy Recovery Jog",
+                            "summary": "35m relaxed Zone 1–2 shakeout",
+                            "workout": {
+                                "name": "Recovery Jog 35m",
+                                "sport": "running",
+                                "steps": [
+                                    {"kind": "step", "step_type": "interval", "end_condition": "time", "duration_seconds": 2100, "target_type": "heart_rate_zone", "target_zone": 1},
+                                ],
+                            },
+                        },
+                    ],
+                },
+                {
+                    "name": "Speed & Mile Economy",
+                    "weeks": "Weeks 4–12 (Jun–Aug)",
+                    "focus": "Short track reps (200m–800m), strides, sub-threshold maintenance",
+                    "target": "40–50 mi/wk",
+                    "sessions": [
+                        {
+                            "id": "m2-400s",
+                            "day": "Thu",
+                            "title": "Track 8x400m Rhythm",
+                            "summary": "15m warmup + 8x(400m quick / 90s jog) + 10m cooldown",
+                            "workout": {
+                                "name": "Track 8x400m",
+                                "sport": "running",
+                                "steps": [
+                                    {"kind": "step", "step_type": "warmup", "end_condition": "time", "duration_seconds": 900, "target_type": "no_target"},
+                                    {"kind": "repeat", "iterations": 8, "steps": [
+                                        {"kind": "step", "step_type": "interval", "end_condition": "distance", "distance_meters": 400, "target_type": "no_target"},
+                                        {"kind": "step", "step_type": "recovery", "end_condition": "time", "duration_seconds": 90, "target_type": "no_target"},
+                                    ]},
+                                    {"kind": "step", "step_type": "cooldown", "end_condition": "time", "duration_seconds": 600, "target_type": "no_target"},
+                                ],
+                            },
+                        },
+                    ],
+                },
             ],
         },
     ]
@@ -2156,23 +2562,138 @@ def create_web_app(
         if not name:
             return JSONResponse({"error": "name is required"}, status_code=400)
         existing = store.get(user_id) or UserCredentials(user_id=user_id)
-        cycles: list[dict[str, Any]] = list(DEFAULT_CYCLES)
+        cycles: list[dict[str, Any]] = json.loads(json.dumps(DEFAULT_CYCLES))
         if existing.training_cycles_json:
             try:
                 cycles = json.loads(existing.training_cycles_json)
             except Exception:
                 pass
+        raw_id = str(body.get("id") or "").strip()
+        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:32] or "race"
+        cycle_id = raw_id or f"{slug}-{len(cycles) + 1}"
         new_cycle = {
-            "id": body.get("id") or f"cycle-{len(cycles) + 1}",
+            "id": cycle_id,
             "name": name,
             "priority": str(body.get("priority") or "A").upper()[:1],
             "race_date": body.get("race_date") or None,
             "blocks": body.get("blocks") or [],
         }
-        cycles.append(new_cycle)
+        replaced = False
+        for i, c in enumerate(cycles):
+            if c.get("id") == cycle_id:
+                cycles[i] = new_cycle
+                replaced = True
+                break
+        if not replaced:
+            cycles.append(new_cycle)
         existing.training_cycles_json = json.dumps(cycles)
         store.save(existing)
         return JSONResponse({"status": "saved", "cycle": new_cycle, "cycles": cycles})
+
+    async def delete_cycle(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        cycle_id = request.path_params.get("cycle_id", "")
+        existing = store.get(user_id) or UserCredentials(user_id=user_id)
+        cycles: list[dict[str, Any]] = json.loads(json.dumps(DEFAULT_CYCLES))
+        if existing.training_cycles_json:
+            try:
+                cycles = json.loads(existing.training_cycles_json)
+            except Exception:
+                pass
+        remaining = [c for c in cycles if c.get("id") != cycle_id]
+        if len(remaining) == len(cycles):
+            return JSONResponse({"error": "cycle not found"}, status_code=404)
+        existing.training_cycles_json = json.dumps(remaining)
+        store.save(existing)
+        return JSONResponse({"status": "deleted", "cycle_id": cycle_id, "cycles": remaining})
+
+    async def add_cycle_session(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        cycle_id = request.path_params.get("cycle_id", "")
+        body = await request.json()
+        block_index = int(body.get("block_index", 0))
+        raw_workout = body.get("workout")
+        if not isinstance(raw_workout, dict):
+            return JSONResponse({"error": "workout object is required"}, status_code=400)
+        try:
+            spec = WorkoutSpec.model_validate(raw_workout)
+        except Exception as exc:
+            return JSONResponse({"error": f"Invalid workout spec: {exc}"}, status_code=400)
+        existing = store.get(user_id) or UserCredentials(user_id=user_id)
+        cycles: list[dict[str, Any]] = json.loads(json.dumps(DEFAULT_CYCLES))
+        if existing.training_cycles_json:
+            try:
+                cycles = json.loads(existing.training_cycles_json)
+            except Exception:
+                pass
+        target_cycle = next((c for c in cycles if c.get("id") == cycle_id), None)
+        if target_cycle is None:
+            return JSONResponse({"error": "cycle not found"}, status_code=404)
+        blocks = target_cycle.setdefault("blocks", [])
+        if not blocks:
+            blocks.append({"name": "Training Block", "weeks": "", "focus": "", "target": "", "sessions": []})
+        if block_index < 0 or block_index >= len(blocks):
+            return JSONResponse({"error": "invalid block_index"}, status_code=400)
+        sessions = blocks[block_index].setdefault("sessions", [])
+        session_obj = {
+            "id": body.get("id") or f"sess-{len(sessions) + 1}",
+            "day": str(body.get("day") or "").strip(),
+            "title": str(body.get("title") or spec.name).strip(),
+            "summary": str(body.get("summary") or "").strip(),
+            "schedule_date": body.get("schedule_date") or None,
+            "workout": spec.model_dump(exclude_none=True),
+        }
+        sessions.append(session_obj)
+        existing.training_cycles_json = json.dumps(cycles)
+        store.save(existing)
+        return JSONResponse({"status": "saved", "session": session_obj, "cycle": target_cycle})
+
+    async def debrief_latest_endpoint(request: Request) -> JSONResponse:
+        from datetime import datetime, timezone
+
+        user_id = await _resolve_user_id(request)
+        conn = _connector_for_user(user_id)
+        stored = store.get(user_id)
+        today_str = datetime.now(timezone.utc).date().isoformat()
+        activities: list[dict[str, Any]] = []
+        try:
+            acts_resp = conn.get_activities(start=0, limit=10)
+            if isinstance(acts_resp, dict) and isinstance(acts_resp.get("data"), list):
+                activities = acts_resp["data"]
+        except Exception:
+            return JSONResponse({"available": False})
+        sleep_data = None
+        try:
+            resp = conn.get_sleep(today_str)
+            sleep_data = resp.get("data") if isinstance(resp, dict) else None
+        except Exception:
+            pass
+        hrv_data = None
+        try:
+            resp = conn.get_hrv(today_str)
+            hrv_data = resp.get("data") if isinstance(resp, dict) else None
+        except Exception:
+            pass
+        readiness_data = None
+        try:
+            resp = conn.get_training_readiness(today_str)
+            readiness_data = resp.get("data") if isinstance(resp, dict) else None
+        except Exception:
+            pass
+        last_rpe = None
+        if stored and stored.last_rpe_json:
+            try:
+                last_rpe = json.loads(stored.last_rpe_json)
+            except Exception:
+                last_rpe = None
+        debrief = build_post_run_debrief(
+            activities,
+            sleep=sleep_data,
+            hrv=hrv_data,
+            training_readiness=readiness_data,
+            last_rpe=last_rpe,
+        )
+        return JSONResponse(debrief)
 
     async def skills_endpoint(_request: Request) -> JSONResponse:
         return JSONResponse({"skills": list_skills()})
@@ -2531,6 +3052,10 @@ def create_web_app(
                     "compiled": result.get("payload"),
                 }
             )
+        try:
+            store.record_feature_signal("workout_pushed_live", "workouts", skill_id="push_workout")
+        except Exception:
+            pass
         return JSONResponse(
             {
                 "status": "pushed",
@@ -2548,6 +3073,16 @@ def create_web_app(
             days = 7
         return JSONResponse(store.summarize_feature_signals(days=days))
 
+    async def admin_signals_endpoint(request: Request) -> JSONResponse:
+        user_id = await _resolve_user_id(request)
+        if not _is_owner_request(request, user_id):
+            return JSONResponse({"error": "Owner access required"}, status_code=403)
+        try:
+            days = int(request.query_params.get("days", "7"))
+        except ValueError:
+            days = 7
+        return JSONResponse(store.summarize_admin_telemetry(days=days))
+
     routes = [
         Route("/", index, methods=["GET"]),
         Route("/login", login_route, methods=["GET"]),
@@ -2557,9 +3092,13 @@ def create_web_app(
         Route("/api/me", me_endpoint, methods=["GET"]),
         Route("/api/health", health, methods=["GET"]),
         Route("/api/feature-signals", feature_signals_endpoint, methods=["GET"]),
+        Route("/api/admin/signals", admin_signals_endpoint, methods=["GET"]),
+        Route("/api/debrief/latest", debrief_latest_endpoint, methods=["GET"]),
         Route("/api/runner-profile", runner_profile_endpoint, methods=["GET"]),
         Route("/api/cycles", get_cycles, methods=["GET"]),
         Route("/api/cycles", save_cycle, methods=["POST"]),
+        Route("/api/cycles/{cycle_id}", delete_cycle, methods=["DELETE"]),
+        Route("/api/cycles/{cycle_id}/sessions", add_cycle_session, methods=["POST"]),
         Route("/api/skills", skills_endpoint, methods=["GET"]),
         Route("/api/profile", get_profile, methods=["GET"]),
         Route("/api/profile", save_profile, methods=["POST"]),
