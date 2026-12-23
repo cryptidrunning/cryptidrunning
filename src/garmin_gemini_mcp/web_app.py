@@ -145,6 +145,61 @@ INDEX_HTML = """<!DOCTYPE html>
       gap: 1.15rem;
     }
 
+    /* Beta Auth0 1-Click Google Gate */
+    .auth-gate-card {
+      display: none;
+      max-width: 440px;
+      margin: 2.25rem auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 2rem 1.6rem;
+      text-align: center;
+      box-shadow: var(--shadow-md);
+    }
+    .auth-gate-card.visible { display: block; }
+    .auth-gate-card h1 {
+      margin: 0 0 0.5rem;
+      font-size: 1.38rem;
+      font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+      color: var(--text);
+    }
+    .auth-gate-card p {
+      margin: 0 0 1.4rem;
+      font-size: 0.92rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .google-btn {
+      width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.6rem;
+      background: #ffffff;
+      color: #0f172a;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 0.72rem 1.1rem;
+      font-size: 0.94rem;
+      font-weight: 600;
+      text-decoration: none;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+      cursor: pointer;
+    }
+    .google-btn:hover { background: #f8fafc; border-color: #94a3b8; }
+    .auth-gate-links {
+      margin-top: 0.9rem;
+      font-size: 0.82rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: center;
+      gap: 0.6rem;
+      align-items: center;
+    }
+    .auth-gate-links a { color: var(--primary); text-decoration: none; font-weight: 500; }
+    .auth-gate-links a:hover { text-decoration: underline; }
+
     /* 60-Second Onboarding Checklist (auto-hides once Garmin is synced) */
     .onboarding-card {
       display: none;
@@ -651,11 +706,17 @@ INDEX_HTML = """<!DOCTYPE html>
       <span id="gemini-api-check" class="api-check"><span class="status-dot"></span>Gemini</span>
       <span id="status-pill" class="pill clickable" onclick="toggleDrawer(true)"><span class="status-dot"></span>Login</span>
       <span id="auth0-controls" style="display:none; align-items:center; gap:0.4rem;"></span>
-      <button class="secondary" onclick="toggleDrawer(true)">Account &amp; Setup</button>
+      <button id="setup-btn" class="secondary" onclick="toggleDrawer(true)">Account &amp; Setup</button>
     </div>
   </header>
 
   <main>
+    <section id="auth-gate-card" class="auth-gate-card" aria-label="Sign In to Coach Orren">
+      <h1>Welcome to Coach Orren</h1>
+      <p>Sign in in one tap to sync your Garmin runs, sleep &amp; HRV recovery, and push structured workouts straight to your watch.</p>
+      <div id="auth-gate-actions"></div>
+    </section>
+
     <section id="onboarding-card" class="onboarding-card" aria-label="Quick Start Checklist">
       <div class="onboarding-head">
         <h2>Get Started in 60 Seconds</h2>
@@ -1095,27 +1156,70 @@ INDEX_HTML = """<!DOCTYPE html>
 
       const auth0Ctrl = document.getElementById('auth0-controls');
       const auth0Sec = document.getElementById('auth0-account-section');
-      if (d.auth0_web_login_enabled) {
-        if (d.auth0_authenticated && d.auth0_user) {
-          const u = d.auth0_user;
-          const label = u.name || u.email || u.nickname || 'Account';
-          if (auth0Ctrl) {
-            auth0Ctrl.style.display = 'inline-flex';
-            auth0Ctrl.innerHTML = `<a href="/profile" class="api-check ok" style="text-decoration:none;" title="View Auth0 profile">${escapeHtml(label)}</a><button type="button" class="secondary" style="padding:0.28rem 0.65rem; font-size:0.75rem;" onclick="window.location.href='/logout'">Log Out</button>`;
+      const authGate = document.getElementById('auth-gate-card');
+      const authGateActions = document.getElementById('auth-gate-actions');
+      const setupBtn = document.getElementById('setup-btn');
+      const messengerEl = document.querySelector('.messenger');
+      const profileEl = document.getElementById('runner-profile');
+      const libraryEl = document.querySelector('.library');
+      const googleConn = d.auth0_google_connection || '';
+      const googleHref = googleConn ? '/login?connection=' + encodeURIComponent(googleConn) : '/login';
+      const googleIconSvg = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>';
+
+      const gated = !!d.auth0_web_login_enabled && !d.auth0_authenticated;
+      if (authGate) authGate.classList.toggle('visible', gated);
+      if (messengerEl) messengerEl.style.display = gated ? 'none' : '';
+      if (profileEl) profileEl.style.display = gated ? 'none' : '';
+      if (libraryEl) libraryEl.style.display = gated ? 'none' : '';
+      if (gCheck) gCheck.style.display = gated ? 'none' : '';
+      if (gemCheck) gemCheck.style.display = gated ? 'none' : '';
+      if (pill) pill.style.display = gated ? 'none' : '';
+      if (setupBtn) setupBtn.style.display = gated ? 'none' : '';
+
+      const obCard = document.getElementById('onboarding-card');
+      const obList = document.getElementById('onboarding-steps');
+      const debriefCard = document.getElementById('debrief-card');
+      const ownerSec = document.getElementById('owner-telemetry-section');
+
+      if (gated) {
+        if (obCard) obCard.classList.remove('visible');
+        if (debriefCard) debriefCard.classList.remove('visible');
+        if (ownerSec) ownerSec.style.display = 'none';
+        if (authGateActions) {
+          if (googleConn) {
+            authGateActions.innerHTML = `<a href="${googleHref}" class="google-btn">${googleIconSvg}<span>Continue with Google</span></a><div class="auth-gate-links"><a href="/login">Sign in with email</a><span>&middot;</span><a href="/login?screen_hint=signup">Create account</a></div>`;
+          } else {
+            authGateActions.innerHTML = `<a href="/login" class="google-btn"><span>Sign In</span></a><div class="auth-gate-links"><a href="/login?screen_hint=signup">Create account</a></div>`;
           }
-          if (auth0Sec) {
-            auth0Sec.style.display = 'block';
-            auth0Sec.innerHTML = `<h3>Account (Signed In)</h3><div style="font-size:0.86rem; color:var(--text); margin-bottom:0.6rem;"><strong>${escapeHtml(label)}</strong>${u.email ? ' &bull; ' + escapeHtml(u.email) : ''}</div><div style="display:flex; gap:0.5rem;"><a href="/profile" class="secondary" style="text-decoration:none; display:inline-block; padding:0.42rem 0.85rem; border:1px solid var(--border-strong); border-radius:9px; font-size:0.84rem; font-weight:600; color:var(--text);">Profile</a><button type="button" class="secondary" onclick="window.location.href='/logout'">Log Out</button></div>`;
-          }
-        } else {
-          if (auth0Ctrl) {
-            auth0Ctrl.style.display = 'inline-flex';
-            auth0Ctrl.innerHTML = `<button type="button" style="padding:0.32rem 0.78rem; font-size:0.78rem;" onclick="window.location.href='/login'">Sign In</button>`;
-          }
-          if (auth0Sec) {
-            auth0Sec.style.display = 'block';
-            auth0Sec.innerHTML = `<h3>Account Sign In</h3><span class="help" style="display:block; margin-bottom:0.6rem;">Sign in with Auth0 to sync your Garmin key and coaching profile securely across devices.</span><div style="display:flex; gap:0.5rem;"><button type="button" onclick="window.location.href='/login'">Sign In</button><button type="button" class="secondary" onclick="window.location.href='/login?screen_hint=signup'">Create Account</button></div>`;
-          }
+        }
+        if (auth0Ctrl) {
+          auth0Ctrl.style.display = 'inline-flex';
+          auth0Ctrl.innerHTML = googleConn
+            ? `<button type="button" style="padding:0.32rem 0.78rem; font-size:0.78rem;" onclick="window.location.href='${googleHref}'">Continue with Google</button>`
+            : `<button type="button" style="padding:0.32rem 0.78rem; font-size:0.78rem;" onclick="window.location.href='/login'">Sign In</button>`;
+        }
+        if (auth0Sec) {
+          auth0Sec.style.display = 'block';
+          auth0Sec.innerHTML = googleConn
+            ? `<h3>Account Sign In</h3><span class="help" style="display:block; margin-bottom:0.6rem;">Sign in with Google or Auth0 to sync your Garmin key and coaching profile securely across devices.</span><a href="${googleHref}" class="google-btn" style="margin-bottom:0.55rem;">${googleIconSvg}<span>Continue with Google</span></a><div style="display:flex; gap:0.5rem;"><button type="button" class="secondary" onclick="window.location.href='/login'">Email Sign In</button><button type="button" class="secondary" onclick="window.location.href='/login?screen_hint=signup'">Create Account</button></div>`
+            : `<h3>Account Sign In</h3><span class="help" style="display:block; margin-bottom:0.6rem;">Sign in with Auth0 to sync your Garmin key and coaching profile securely across devices.</span><div style="display:flex; gap:0.5rem;"><button type="button" onclick="window.location.href='/login'">Sign In</button><button type="button" class="secondary" onclick="window.location.href='/login?screen_hint=signup'">Create Account</button></div>`;
+        }
+        return;
+      }
+
+      if (d.auth0_web_login_enabled && d.auth0_authenticated && d.auth0_user) {
+        const u = d.auth0_user;
+        const label = u.name || u.email || u.nickname || 'Account';
+        const avatar = (u.picture && (u.picture.startsWith('https://') || u.picture.startsWith('http://')))
+          ? `<img src="${escapeHtml(u.picture)}" alt="" style="width:18px;height:18px;border-radius:50%;object-fit:cover;" />`
+          : '';
+        if (auth0Ctrl) {
+          auth0Ctrl.style.display = 'inline-flex';
+          auth0Ctrl.innerHTML = `<a href="/profile" class="api-check ok" style="text-decoration:none; gap:0.35rem;" title="View profile">${avatar}<span>${escapeHtml(label)}</span></a><button type="button" class="secondary" style="padding:0.28rem 0.65rem; font-size:0.75rem;" onclick="window.location.href='/logout'">Log Out</button>`;
+        }
+        if (auth0Sec) {
+          auth0Sec.style.display = 'block';
+          auth0Sec.innerHTML = `<h3>Account (Signed In)</h3><div style="font-size:0.86rem; color:var(--text); margin-bottom:0.6rem;"><strong>${escapeHtml(label)}</strong>${u.email ? ' &bull; ' + escapeHtml(u.email) : ''}</div><div style="display:flex; gap:0.5rem;"><a href="/profile" class="secondary" style="text-decoration:none; display:inline-block; padding:0.42rem 0.85rem; border:1px solid var(--border-strong); border-radius:9px; font-size:0.84rem; font-weight:600; color:var(--text);">Profile</a><button type="button" class="secondary" onclick="window.location.href='/logout'">Log Out</button></div>`;
         }
       } else {
         if (auth0Ctrl) { auth0Ctrl.style.display = 'none'; auth0Ctrl.innerHTML = ''; }
@@ -1131,27 +1235,28 @@ INDEX_HTML = """<!DOCTYPE html>
         pill.innerHTML = `<span class="status-dot"></span>${escapeHtml(userLabel)} &bull; ${syncTime}`;
         loadRunnerProfile();
       } else {
-        pill.innerHTML = `<span class="status-dot"></span>Login`;
+        pill.innerHTML = `<span class="status-dot"></span>${d.auth0_web_login_enabled ? 'Connect Garmin' : 'Login'}`;
       }
 
-      const obCard = document.getElementById('onboarding-card');
-      const obList = document.getElementById('onboarding-steps');
       if (obCard && obList) {
         if (garminOk) {
           obCard.classList.remove('visible');
         } else {
           obCard.classList.add('visible');
           const authDone = !d.auth0_web_login_enabled || !!d.auth0_authenticated;
+          const signedInLabel = (d.auth0_user && (d.auth0_user.name || d.auth0_user.email)) || 'your account';
           const step1 = d.auth0_web_login_enabled
-            ? `<li class="onboarding-step ${authDone ? 'done' : ''}"><span>${authDone ? '✓' : '1.'} Sign in to sync your profile across devices</span>${authDone ? '' : '<button type="button" onclick="window.location.href=\\'/login\\'">Sign In</button>'}</li>`
+            ? `<li class="onboarding-step ${authDone ? 'done' : ''}"><span>${authDone ? '✓ Signed in as ' + escapeHtml(signedInLabel) : '1. Sign in to sync your profile across devices'}</span>${authDone ? '' : `<button type="button" onclick="window.location.href='${googleHref}'">Sign In</button>`}</li>`
             : '';
           obList.innerHTML = step1 +
-            `<li class="onboarding-step"><span>${d.auth0_web_login_enabled ? '2.' : '1.'} Paste your Garmin Personal API Key (read-only, no password)</span><button type="button" onclick="toggleDrawer(true)">Open Setup</button></li>` +
+            `<li class="onboarding-step"><span>${d.auth0_web_login_enabled ? '2.' : '1.'} Connect Garmin (paste your read-only Personal API Key)</span><button type="button" onclick="toggleDrawer(true)">Connect Garmin</button></li>` +
             `<li class="onboarding-step"><span>${d.auth0_web_login_enabled ? '3.' : '2.'} Optional: Connect Garmin Web/SSO to push workouts to your watch</span><button type="button" class="secondary" onclick="toggleDrawer(true)">Connect</button></li>`;
         }
       }
 
-      const ownerSec = document.getElementById('owner-telemetry-section');
+      loadCycles();
+      loadLatestDebrief();
+
       if (ownerSec) {
         if (d.is_owner) {
           ownerSec.style.display = 'block';
@@ -1902,8 +2007,6 @@ INDEX_HTML = """<!DOCTYPE html>
     renderToneUI();
     calcFuel();
     calcVdot();
-    loadCycles();
-    loadLatestDebrief();
     refreshHealth();
   </script>
 </body>
@@ -1987,6 +2090,8 @@ def create_web_app(
         auth0_user = await _get_auth0_user(request)
         if auth0_user and auth0_user.get("sub"):
             return str(auth0_user["sub"])
+        if auth0_web_client is not None and settings.alpha_mode:
+            return "anonymous"
         explicit = request.headers.get("x-user-id")
         if explicit:
             return explicit
@@ -2070,6 +2175,7 @@ def create_web_app(
             request,
             screen_hint=request.query_params.get("screen_hint"),
             return_to=request.query_params.get("return_to"),
+            connection=request.query_params.get("connection"),
         )
 
     async def callback_route(request: Request) -> Response:
@@ -2080,7 +2186,17 @@ def create_web_app(
                 status_code=503,
             )
         try:
-            return await auth0_web_client.complete_login(request)
+            response, auth0_user = await auth0_web_client.complete_login_with_user(request)
+            legacy_uid = request.cookies.get("orren_uid")
+            if auth0_user and auth0_user.get("sub"):
+                new_uid = str(auth0_user["sub"])
+                if legacy_uid and legacy_uid != new_uid and store.get(new_uid) is None:
+                    legacy_creds = store.get(legacy_uid)
+                    if legacy_creds is not None:
+                        store.save(legacy_creds.model_copy(update={"user_id": new_uid}))
+                if legacy_uid:
+                    response.delete_cookie("orren_uid", path="/")
+            return response
         except Exception:
             return HTMLResponse(
                 "<!DOCTYPE html><html lang='en'><body style='font-family:Inter,sans-serif;max-width:520px;margin:4rem auto;padding:1.5rem;'>"
@@ -2119,7 +2235,10 @@ def create_web_app(
             f"<div style='display:flex;align-items:center;gap:1rem;margin-bottom:1.25rem;'>{img_html}<div>"
             f"<h1 style='margin:0;font-size:1.25rem;'>{name}</h1>"
             f"<p style='margin:0.2rem 0 0;color:#64748b;font-size:0.9rem;'>{email}</p></div></div>"
-            f"<p style='font-size:0.78rem;color:#64748b;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:0.5rem 0.7rem;word-break:break-all;'>ID: <code>{sub}</code></p>"
+            f"<div style='display:flex;align-items:center;justify-content:space-between;gap:0.5rem;font-size:0.78rem;color:#64748b;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:0.5rem 0.7rem;'>"
+            f"<span style='word-break:break-all;'>ID: <code id='profile-sub'>{sub}</code></span>"
+            f"<button type='button' id='copy-id-btn' onclick=\"navigator.clipboard.writeText(document.getElementById('profile-sub').textContent).then(function(){{var b=document.getElementById('copy-id-btn');b.textContent='Copied!';setTimeout(function(){{b.textContent='Copy ID';}},1500);}});\" style='flex-shrink:0;background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-radius:6px;padding:0.25rem 0.55rem;font-size:0.74rem;font-weight:600;cursor:pointer;'>Copy ID</button>"
+            f"</div>"
             f"<div style='display:flex;gap:0.6rem;margin-top:1.25rem;'>"
             f"<a href='/' style='text-decoration:none;background:#2563eb;color:#fff;padding:0.5rem 1rem;border-radius:9px;font-weight:600;font-size:0.88rem;'>Back to Orren</a>"
             f"<a href='/logout' style='text-decoration:none;background:#fff;color:#0f172a;border:1px solid #cbd5e1;padding:0.5rem 1rem;border-radius:9px;font-weight:600;font-size:0.88rem;'>Log Out</a>"
@@ -2176,6 +2295,7 @@ def create_web_app(
                 "auth0_web_login_enabled": bool(auth0_web_client is not None),
                 "auth0_authenticated": bool(auth0_user is not None),
                 "auth0_user": auth0_user,
+                "auth0_google_connection": settings.auth0_google_connection or None,
                 "personal_api_configured": conn.personal_client is not None,
                 "web_sso_authenticated": conn.web_client.is_authenticated,
                 "gemini_model": settings.gemini_model,
@@ -3118,9 +3238,41 @@ def create_web_app(
     from starlette.middleware.base import BaseHTTPMiddleware
     import secrets
 
+    _PUBLIC_OR_SELF_GATED_API_PATHS = (
+        "/api/health",
+        "/api/me",
+        "/api/skills",
+        "/api/feature-signals",
+        "/api/admin/signals",
+    )
+
+    class Auth0BetaGateMiddleware(BaseHTTPMiddleware):
+        async def dispatch(self, request: Request, call_next: Any) -> Any:
+            path = request.url.path
+            if not path.startswith("/api/") or path in _PUBLIC_OR_SELF_GATED_API_PATHS:
+                return await call_next(request)
+            auth_header = request.headers.get("authorization", "")
+            if auth0_verifier is not None and auth_header.lower().startswith("bearer "):
+                token = auth_header.split(" ", 1)[1].strip()
+                verified = await auth0_verifier.verify_token(token)
+                if verified is not None:
+                    return await call_next(request)
+            auth0_user = await _get_auth0_user(request)
+            if auth0_user and auth0_user.get("sub"):
+                return await call_next(request)
+            login_url = (
+                f"/login?connection={settings.auth0_google_connection}"
+                if settings.auth0_google_connection
+                else "/login"
+            )
+            return JSONResponse(
+                {"error": "Sign in required", "login_url": login_url},
+                status_code=401,
+            )
+
     class VisitorCookieMiddleware(BaseHTTPMiddleware):
         async def dispatch(self, request: Request, call_next: Any) -> Any:
-            if not settings.alpha_mode:
+            if not settings.alpha_mode or auth0_web_client is not None:
                 return await call_next(request)
             if request.headers.get("authorization") or request.headers.get("x-user-id"):
                 return await call_next(request)
@@ -3145,5 +3297,7 @@ def create_web_app(
             return response
 
     app = Starlette(routes=routes)
+    if auth0_web_client is not None and settings.alpha_mode:
+        app.add_middleware(Auth0BetaGateMiddleware)
     app.add_middleware(VisitorCookieMiddleware)
     return app

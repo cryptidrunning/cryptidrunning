@@ -41,6 +41,7 @@ class Settings(BaseModel):
     auth0_client_secret: str | None = Field(default=None)
     auth0_secret: str | None = Field(default=None)
     auth0_redirect_uri: str | None = Field(default=None)
+    auth0_google_connection: str | None = Field(default="google-oauth2")
 
     # Cloud / Multi-User Storage
     database_url: str = Field(default="sqlite:///data/users.db")
@@ -135,6 +136,12 @@ class Settings(BaseModel):
         alpha_mode = (os.getenv("ALPHA_MODE") or "false").strip().lower() in ("1", "true", "yes")
         mcp_code_mode = (os.getenv("MCP_CODE_MODE") or "false").strip().lower() in ("1", "true", "yes")
 
+        raw_google_conn = os.getenv("AUTH0_GOOGLE_CONNECTION")
+        if raw_google_conn is None:
+            auth0_google_connection: str | None = "google-oauth2"
+        else:
+            auth0_google_connection = raw_google_conn.strip() or None
+
         return cls(
             garmin_personal_api_key=os.getenv("GARMIN_PERSONAL_API_KEY") or None,
             garmin_personal_api_key_expires_at=os.getenv("GARMIN_PERSONAL_API_KEY_EXPIRES_AT") or None,
@@ -154,6 +161,7 @@ class Settings(BaseModel):
             auth0_client_secret=os.getenv("AUTH0_CLIENT_SECRET") or None,
             auth0_secret=os.getenv("AUTH0_SECRET") or None,
             auth0_redirect_uri=os.getenv("AUTH0_REDIRECT_URI") or None,
+            auth0_google_connection=auth0_google_connection,
             database_url=os.getenv("DATABASE_URL") or "sqlite:///data/users.db",
             encryption_key=os.getenv("ENCRYPTION_KEY") or None,
             daily_chat_limit=daily_chat_limit,

@@ -6,12 +6,15 @@ Last reviewed: 2026-12-22
 
 ## 1. Active Proposals (Max 3, Ranked)
 
-*(All 3 proposals from 2026-12-22 have been shipped! Ready for next trajectory review.)*
+| # | Proposal | Lens | Impact | Effort | Cost | Why Now | Proof of Done |
+| :- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | **Opt-In Full Google OAuth Read-Only Calendar Connect** | User Friction & OSS | Med | L | $0 | Founder prefers full Google OAuth read-only connect over pasting `.ics` URLs, parked behind the Beta login sequence. | OAuth connect/disconnect in Account & Setup injects 7-day busy windows into `adaptive_reschedule` / `/api/coach` with zero calendar writes. |
+| 2 | **1-Click "Try Sample Runner Data" Sandbox Mode** | User Friction & Activation | Med | S | $0 | New signed-in visitors still see empty `In Focus` / Debrief cards until they fetch a Garmin Personal API Key or enter SSO credentials. A synthetic 14-day run/sleep/HRV sample toggle lets Alpha friends test Orren in `<10s` before linking Garmin. | Signed-in visitor activates Sample Mode, Debrief Card + `/api/coach` respond with sample physiology in `<10s`, and saving real Garmin credentials exits Sample Mode cleanly. |
 
 ## 2. Founder Questions (Input Needed to Shape Next Cycle)
-1. **Calendar layout priority:** For the A/B/C race list calendar, do you want it directly inside a collapsed drawer on the main landing page or as a dedicated tab next to Account & Setup?
-2. **Post-run debrief trigger:** Should the auto-debrief card trigger only on *structured* workouts pushed via Orren, or on *every* synced run?
-3. **Monetization signal:** Which feature do you think Alpha friends would actually pay $5–10/mo for first: automated Garmin workout pushing, adaptive A/B/C cycle planning, or deep sleep/HRV recovery debriefs?
+1. **Auth0 vs. Frictionless Link:** Should Alpha testers be *required* to sign in with Auth0 Universal Login (`#1`), or keep anonymous cookie mode as fallback with optional Auth0 sign-in to sync across devices?
+2. **Google Calendar Integration Path:** Is pasting a read-only Google Calendar Secret `.ics` URL in Account & Setup acceptable for Alpha (`#2`), or do you want full Google OAuth read-only calendar connect?
+3. **First-Impression Priority:** Between `#2` (`.ics` schedule-aware rescheduling) and `#3` (1-click Sample Mode for curious friends), which removes the bigger blocker for the friends you're inviting this week?
 
 ## 3. Skill & Structure Add-Ons
 - [x] Added `Global Tools/core/0-strategy/proactive-advisor.md` + `Global Tools/templates/SUGGESTIONS-template.md` + registered in `Global Tools/MASTER-INDEX.md`.
@@ -22,6 +25,8 @@ Last reviewed: 2026-12-22
 ## 4. Decision Log
 | Date | Proposal | Status | Reason / Notes |
 | :--- | :--- | :--- | :--- |
+| 2026-12-22 | Beta Auth0 Universal Login + 1-Click Google Login Sequence | Accepted | Shipped Beta auth gate (`401` on unauthenticated `/api/*`), direct `connection=google-oauth2` button, anti-spoofing (`X-User-Id` blocked when Auth0+Alpha active), `orren_uid` → Auth0 migration on `/callback`, and Copy ID button on `/profile`. |
+| 2026-12-22 | Google Calendar `.ics` Secret URL Shortcut | Rejected | Founder prefers full Google OAuth read-only connect instead of `.ics` URL paste; parked behind login sequence. |
 | 2026-12-22 | PreToolUse Secret-Leak Blocker Hook | Accepted | Shipped `Global Tools/hooks/secret-guard.py` (0-token `PreToolUse`, pure stdlib, fail-open, redacted deny reasons) + unit tests + global installer wiring. |
 | 2026-12-22 | Interactive Workout Calendar & Multi-Race A/B/C Cycle View | Accepted | Shipped A/B/C cycle pills, countdowns, delete/add-session routes, and inline Preview/Push-to-Garmin buttons inside the collapsed `Race Cycles & Workout Calendar (A/B/C)` card. |
 | 2026-12-22 | Post-Run Automated Readiness & Execution Debrief Card | Accepted | Shipped `build_post_run_debrief`, `GET /api/debrief/latest`, and compact `<150`-word debrief card above chat with GREEN/YELLOW readiness badge and recovery context. |

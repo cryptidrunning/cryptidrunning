@@ -406,3 +406,171 @@ def test_cloud_app_authorize_redirects_unauthenticated_to_auth0_login(tmp_path):
         r = client.get("/authorize?client_id=c1&response_type=code")
         assert r.status_code == 302
         assert r.headers["location"].startswith("/login?return_to=%2Fauthorize%3F")
+
+
+def _make_mock_auth0_web(active_user_ref: dict[str, dict[str, object] | None], seen_params: list[dict[str, object]] | None = None):
+    fake_sdk = MagicMock()
+
+    async def fake_start_login(options=None, store_options=None):
+        params = dict(options.authorization_params or {}) if options else {}
+        if seen_params is not None:
+            seen_params.append(params)
+        conn = params.get("connection", "")
+        return f"https://example.us.auth0.com/authorize?connection={conn}"
+
+    async def fake_complete_login(url, store_options=None):
+        store_options["cookie_buffer"].set("_a0_session", "sess-enc", max_age=86400)
+        return {"app_state": {"return_to": "/"}}
+
+    async def fake_get_user(store_options=None):
+        return active_user_ref["user"]
+
+    fake_sdk.start_interactive_login = AsyncMock(side_effect=fake_start_login)
+    fake_sdk.complete_interactive_login = AsyncMock(side_effect=fake_complete_login)
+    fake_sdk.get_user = AsyncMock(side_effect=fake_get_user)
+    return Auth0WebAuth(
+        domain="example.us.auth0.com",
+        client_id="cid",
+        client_secret="csec",
+        secret=_TEST_SECRET,
+        public_url="https://cryptidrunning.onrender.com",
+        client=fake_sdk,
+    )
+
+
+def test_login_connection_param_and_invalid_ignored(tmp_path):
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'conn.db'}",
+        alpha_mode=True,
+        auth0_google_connection="google-oauth2",
+    )
+    seen: list[dict[str, object]] = []
+    auth0_web = _make_mock_auth0_web({"user": None}, seen_params=seen)
+    app = create_web_app(settings, auth0_web=auth0_web)
+    client = TestClient(app, follow_redirects=False)
+
+    r_ok = client.get("/login?connection=google-oauth2")
+    assert r_ok.status_code == 302
+    assert seen[-1].get("connection") == "google-oauth2"
+
+    r_bad = client.get("/login?connection=../bad")
+    assert r_bad.status_code == 302
+    assert "connection" not in seen[-1]
+
+
+def test_beta_auth_gate_blocks_private_apis_and_allows_public(tmp_path):
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'gate.db'}",
+        alpha_mode=True,
+        auth0_google_connection="google-oauth2",
+    )
+    auth0_web = _make_mock_auth0_web({"user": None})
+    app = create_web_app(settings, auth0_web=auth0_web)
+    client = TestClient(app, follow_redirects=False)
+
+    for method, path in [
+        ("POST", "/api/coach"),
+        ("GET", "/api/credentials"),
+        ("GET", "/api/cycles"),
+        ("GET", "/api/debrief/latest"),
+    ]:
+        resp = client.post(path, json={"prompt": "hi"}) if method == "POST" else client.get(path)
+        assert resp.status_code == 401, f"{method} {path} should be 401, got {resp.status_code}"
+        assert "/login?connection=google-oauth2" in resp.json().get("login_url", "")
+
+    for pub in ("/", "/api/health", "/api/me", "/api/skills"):
+        assert client.get(pub).status_code == 200, f"{pub} should be 200"
+
+    health = client.get("/api/health").json()
+    assert health["auth0_google_connection"] == "google-oauth2"
+    assert health["auth0_web_login_enabled"] is True
+    assert health["auth0_authenticated"] is False
+
+
+def test_beta_auth_blocks_x_user_id_header_spoofing(tmp_path):
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'spoof.db'}",
+        alpha_mode=True,
+        admin_user_ids="auth0|owner-1",
+    )
+    auth0_web = _make_mock_auth0_web({"user": None})
+    app = create_web_app(settings, auth0_web=auth0_web)
+    client = TestClient(app, follow_redirects=False)
+
+    spoof = {"X-User-Id": "auth0|owner-1"}
+    r_health = client.get("/api/health", headers=spoof)
+    assert r_health.status_code == 200
+    assert r_health.json()["is_owner"] is False
+    assert r_health.json()["user_id"] == "anonymous"
+
+    assert client.get("/api/admin/signals", headers=spoof).status_code == 403
+    assert client.get("/api/credentials", headers=spoof).status_code == 401
+
+
+def test_legacy_orren_uid_migrates_to_auth0_without_overwriting(tmp_path):
+    from garmin_gemini_mcp.user_store import UserCredentials
+
+    db_url = f"sqlite:///{tmp_path / 'migrate.db'}"
+    store = EncryptedUserStore(database_url=db_url, encryption_key="enc-migrate")
+    store.save(
+        UserCredentials(
+            user_id="usr-legacy-1",
+            garmin_personal_api_key="GCDC_LEGACY_KEY",
+            garmin_email="alice@example.com",
+        )
+    )
+
+    active: dict[str, dict[str, object] | None] = {
+        "user": {"sub": "google-oauth2|alice", "name": "Alice", "email": "alice@example.com"}
+    }
+    settings = Settings(database_url=db_url, alpha_mode=True)
+    auth0_web = _make_mock_auth0_web(active)
+    app = create_web_app(settings, user_store=store, auth0_web=auth0_web)
+    client = TestClient(app, follow_redirects=False)
+
+    # First login migrates legacy cookie credentials and clears orren_uid cookie
+    r_cb1 = client.get("/callback?code=ok&state=s", cookies={"orren_uid": "usr-legacy-1"})
+    assert r_cb1.status_code == 302
+    assert "orren_uid=" in r_cb1.headers.get("set-cookie", "")
+    migrated = store.get("google-oauth2|alice")
+    assert migrated is not None
+    assert migrated.garmin_personal_api_key == "GCDC_LEGACY_KEY"
+    assert migrated.garmin_email == "alice@example.com"
+
+    # Existing Auth0 credentials must NOT be overwritten by a different legacy cookie
+    store.save(
+        UserCredentials(
+            user_id="usr-legacy-other",
+            garmin_personal_api_key="GCDC_OTHER_KEY",
+            garmin_email="other@example.com",
+        )
+    )
+    r_cb2 = client.get("/callback?code=ok&state=s", cookies={"orren_uid": "usr-legacy-other"})
+    assert r_cb2.status_code == 302
+    after = store.get("google-oauth2|alice")
+    assert after is not None
+    assert after.garmin_personal_api_key == "GCDC_LEGACY_KEY"
+
+
+def test_landing_gate_and_profile_copy_id_html(tmp_path):
+    active: dict[str, dict[str, object] | None] = {
+        "user": {"sub": "google-oauth2|owner-99", "name": "Chris", "email": "chris@example.com"}
+    }
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'ui.db'}",
+        alpha_mode=True,
+        auth0_google_connection="google-oauth2",
+    )
+    auth0_web = _make_mock_auth0_web(active)
+    app = create_web_app(settings, auth0_web=auth0_web)
+    client = TestClient(app, follow_redirects=False)
+
+    landing = client.get("/").text
+    assert 'id="auth-gate-card"' in landing
+    assert "Continue with Google" in landing
+    assert 'id="setup-btn"' in landing
+
+    profile = client.get("/profile").text
+    assert "id='copy-id-btn'" in profile
+    assert "Copy ID" in profile
+    assert "google-oauth2|owner-99" in profile

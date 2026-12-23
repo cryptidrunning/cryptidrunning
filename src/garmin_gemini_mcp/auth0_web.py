@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import re
+from types import SimpleNamespace
 from typing import Any, Mapping
 from urllib.parse import urlsplit, urlunsplit
 
@@ -21,6 +23,7 @@ MAX_COOKIE_CHUNK = 3500
 TRANSACTION_COOKIE_MAX_AGE = 600
 SESSION_COOKIE_MAX_AGE = 7 * 86400
 _SAFE_USER_FIELDS = ("sub", "name", "nickname", "email", "picture", "email_verified")
+_SAFE_CONNECTION_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 
 
 @dataclass
@@ -332,11 +335,14 @@ class Auth0WebAuth:
         *,
         screen_hint: str | None = None,
         return_to: str | None = None,
+        connection: str | None = None,
     ) -> RedirectResponse:
         buffer = CookieMutationBuffer()
         auth_params: dict[str, Any] = {}
         if screen_hint in ("signup", "login"):
             auth_params["screen_hint"] = screen_hint
+        if isinstance(connection, str) and _SAFE_CONNECTION_RE.match(connection.strip()):
+            auth_params["connection"] = connection.strip()
         if not self.redirect_uri:
             scheme = "https" if _is_https(request) else request.url.scheme
             auth_params["redirect_uri"] = f"{scheme}://{request.url.netloc}/callback"
@@ -353,7 +359,10 @@ class Auth0WebAuth:
         buffer.apply(response, is_https=_is_https(request))
         return response
 
-    async def complete_login(self, request: Request) -> RedirectResponse:
+    async def complete_login_with_user(
+        self,
+        request: Request,
+    ) -> tuple[RedirectResponse, dict[str, Any] | None]:
         buffer = CookieMutationBuffer()
         result = await self.client.complete_interactive_login(
             self._callback_url(request),
@@ -363,6 +372,25 @@ class Auth0WebAuth:
         raw_return = app_state.get("return_to") if isinstance(app_state, Mapping) else None
         response = RedirectResponse(url=_safe_return_to(raw_return), status_code=302)
         buffer.apply(response, is_https=_is_https(request))
+
+        post_login_cookies = dict(request.cookies)
+        for name in buffer.deletes:
+            post_login_cookies.pop(name, None)
+        for name, (value, _max_age) in buffer.writes.items():
+            post_login_cookies[name] = value
+
+        user: dict[str, Any] | None = None
+        try:
+            raw_user = await self.client.get_user(
+                store_options={"request": SimpleNamespace(cookies=post_login_cookies)}
+            )
+            user = _sanitize_user(raw_user)
+        except Exception:
+            user = None
+        return response, user
+
+    async def complete_login(self, request: Request) -> RedirectResponse:
+        response, _user = await self.complete_login_with_user(request)
         return response
 
     async def get_user(self, request: Request) -> dict[str, Any] | None:

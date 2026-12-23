@@ -23,6 +23,12 @@ services:
         generateValue: true
       - key: AUTH0_REDIRECT_URI
         sync: false
+      - key: AUTH0_GOOGLE_CONNECTION
+        value: google-oauth2
+      - key: ADMIN_USER_IDS
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: ENCRYPTION_KEY
