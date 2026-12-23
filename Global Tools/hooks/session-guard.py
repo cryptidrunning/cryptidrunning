@@ -33,6 +33,8 @@ HEAVY_STEPS = 40
 BUCKET2_BYTES = 250_000
 BUCKET2_STEPS = 50
 MAX_HOOK_NUDGES = 2
+WHY_STOPPED_PATH = Path(__file__).resolve().with_name("WHY-STOPPED.md")
+WHY_STOPPED_URI = WHY_STOPPED_PATH.as_uri()
 
 
 def _get_transcript_bytes(transcript_path: str) -> int:
@@ -110,7 +112,8 @@ def evaluate_payload(payload: dict[str, Any], state_path: Path | None = None) ->
                         "userMessage": (
                             "Session Guard stopped this turn before spending quota: "
                             "send `/compact` by itself (no extra words) so Antigravity "
-                            "actually compresses the chat."
+                            "actually compresses the chat. "
+                            f"Why? See Global Tools/hooks/WHY-STOPPED.md ({WHY_STOPPED_URI})."
                         )
                     }
                 }
@@ -139,7 +142,8 @@ def evaluate_payload(payload: dict[str, Any], state_path: Path | None = None) ->
                             f"this chat is heavy ({kb} KB, {initial_num_steps} steps) and "
                             f"running `{model_name}` here can drain your quota in 1 turn. "
                             f"Send `/compact` alone, reply `handoff` to move to a fresh chat "
-                            f"automatically, or include `override-guard` to proceed anyway."
+                            f"automatically, or include `override-guard` to proceed anyway. "
+                            f"Why? See Global Tools/hooks/WHY-STOPPED.md ({WHY_STOPPED_URI})."
                         )
                     }
                 }

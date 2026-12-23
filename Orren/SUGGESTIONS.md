@@ -21,7 +21,7 @@ Last reviewed: 2026-12-22
 - [x] Added `Global Tools/core/0-strategy/proactive-advisor.md` + `Global Tools/templates/SUGGESTIONS-template.md` + registered in `Global Tools/MASTER-INDEX.md`.
 - [x] Added `Global Tools/hooks/session-guard.py` (0-token `PreInvocation` hook), `core/2-principles/session-handoff.md`, and `core/2-principles/hooks-playbook.md` (with **Hook Nudge** detection + `proactive-advisor.md` integration).
 - [ ] **Hook Nudge:** Want a 0-token `PreToolUse` **Secret-Leak Blocker** hook in `.agents/hooks.json` so API keys/tokens can never be accidentally written into committed files or git commands?
-- [ ] Run `powershell -ExecutionPolicy Bypass -File ".\Global Tools\install-global.ps1"` to sync `Global Tools` and register the global `session-guard` hook in `~/.gemini/config/hooks.json`.
+- [x] Run `powershell -ExecutionPolicy Bypass -File ".\Global Tools\install-global.ps1"` to sync `Global Tools` and register the global `session-guard` hook in `~/.gemini/config/hooks.json`.
 
 ## 4. Decision Log
 | Date | Proposal | Status | Reason / Notes |

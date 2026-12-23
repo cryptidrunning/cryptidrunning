@@ -54,6 +54,8 @@ def test_broken_compact_terminates_at_zero_tokens(tmp_path: Path):
     msg = res["injectSteps"][0]["errorMessage"]["userMessage"]
     assert "/compact" in msg
     assert "by itself" in msg
+    assert "WHY-STOPPED.md" in msg
+    assert sg.WHY_STOPPED_PATH.is_file()
 
 
 def test_pure_compact_alone_allows(tmp_path: Path):
@@ -89,6 +91,7 @@ def test_heavy_chat_plus_heavy_model_terminates(tmp_path: Path):
     msg = res["injectSteps"][0]["errorMessage"]["userMessage"]
     assert "handoff" in msg
     assert "override-guard" in msg
+    assert "WHY-STOPPED.md" in msg
 
 
 def test_heavy_chat_plus_heavy_model_with_override_allows(tmp_path: Path):
