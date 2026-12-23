@@ -1,33 +1,54 @@
 # Global Tools — Master Index
 
-> **Routing Rule:** For any task, check this index first, pick the **one** skill or playbook that fits, and load only that one. If none fits, tell the user and offer to interview them for a new one.
+> **Routing Rule:** For any task, check this index first, pick the **1–2 skills** that fit your current lifecycle phase, and load only those. If none fits, tell the user and offer to interview them for a new one.
 
-Read this index **first** in any new project or chat. Load **only** the 1–2 files needed for your current step (progressive disclosure saves tokens).
+Read this index **first** in any new project or chat. Progressive disclosure keeps context lean and saves tokens.
 
 ---
 
-## Modular Skills (`skills/`)
+## Lifecycle Flow
+`Phase 0: Strategy (Proactive Advisor → Ambition Rewriter)` → `Phase 1: Core Loop (Playbook → Toolbox → Proof → Brain)` → `Phase 2: Standards (Tokens, OSS, KISS UI, Alpha Deploy)` → `Phase 3: Maintain (Prompt Audit)`
+
+---
+
+## Phase 0 — Strategy & Pre-Flight (`skills/0-strategy/`)
 | File | What It's For | When NOT to Load |
 | :--- | :--- | :--- |
-| [skills/01-playbook-interview.md](./skills/01-playbook-interview.md) | Run the ≥8-question interview to extract `[Project]/PLAYBOOK.md` | Skip once `PLAYBOOK.md` is already approved |
-| [skills/02-toolbox-builder.md](./skills/02-toolbox-builder.md) | Extract reusable scripts/templates + gold examples into `toolbox/` | Skip for one-off drafts that won't repeat |
-| [skills/03-proof-gate.md](./skills/03-proof-gate.md) | Build `[Project]/PROOF.md` + run pre-handoff evidence checks & >2 circuit breaker | Skip for pure brainstorming questions |
-| [skills/04-brain-memory.md](./skills/04-brain-memory.md) | Create lean (<120-line) `[Project]/BRAIN.md` + post-error Correction Loop | Skip during throwaway prototypes |
-| [skills/05-token-efficiency.md](./skills/05-token-efficiency.md) | Cut Claude/Gemini token burn (fresh sessions, Code Mode, model tiering) | Skip if already following `BRAIN.md` token rules |
-| [skills/06-oss-first-audit.md](./skills/06-oss-first-audit.md) | Search GitHub OSS & enforce $0 free-tier tools before coding | Skip for 1-line copy/style edits |
-| [skills/07-kiss-ui-design.md](./skills/07-kiss-ui-design.md) | Minimalist, high-contrast, mobile-first UI placement rules (KISS) | Skip for backend/CLI-only projects |
-| [skills/08-free-alpha-deploy.md](./skills/08-free-alpha-deploy.md) | Safe multi-user Alpha checklist (isolation, encryption, RLS, secrets, Render/Auth0/Supabase) | Skip for local-only single-user scripts |
-| [skills/09-prompt-audit.md](./skills/09-prompt-audit.md) | `/doctor prompt-audit` checklist for pruning bloat, vague triggers & weak guardrails | Skip during urgent bug fixes |
-| [skills/10-proactive-advisor.md](./skills/10-proactive-advisor.md) | Proactive SME trajectory review: max 3 ranked proposals + founder questions (`SUGGESTIONS.md`) | Skip during urgent bug fixes or scoped execution |
+| [skills/0-strategy/ambition-rewriter.md](./skills/0-strategy/ambition-rewriter.md) | Pre-execution prompt re-engineering (Altitude/Depth/Range/Outside Judge) + Tier A/B options + User Coaching Note | Skip on urgent bug fixes or 1-line edits |
+| [skills/0-strategy/proactive-advisor.md](./skills/0-strategy/proactive-advisor.md) | Macro trajectory review between cycles: max 3 ranked proposals + Founder Questions (`SUGGESTIONS.md`) | Skip during scoped execution or urgent fixes |
+
+## Phase 1 — Core Execution Loop (`skills/1-loop/`)
+| File | What It's For | When NOT to Load |
+| :--- | :--- | :--- |
+| [skills/1-loop/playbook-interview.md](./skills/1-loop/playbook-interview.md) | Run the ≥8-question interview to extract `[Project]/PLAYBOOK.md` | Skip once `PLAYBOOK.md` is already approved |
+| [skills/1-loop/toolbox-builder.md](./skills/1-loop/toolbox-builder.md) | Extract reusable scripts/templates + gold examples into `toolbox/` | Skip for one-off drafts that won't repeat |
+| [skills/1-loop/proof-gate.md](./skills/1-loop/proof-gate.md) | Build `[Project]/PROOF.md` + run pre-handoff evidence checks & >2 circuit breaker | Skip for pure brainstorming questions |
+| [skills/1-loop/brain-memory.md](./skills/1-loop/brain-memory.md) | Create lean (<120-line) `[Project]/BRAIN.md` + post-error Correction Loop | Skip during throwaway prototypes |
+
+## Phase 2 — Build Standards & Guardrails (`skills/2-standards/`)
+| File | What It's For | When NOT to Load |
+| :--- | :--- | :--- |
+| [skills/2-standards/token-efficiency.md](./skills/2-standards/token-efficiency.md) | Cut Claude/Gemini token burn (fresh sessions, Code Mode, model tiering) | Skip if already following `BRAIN.md` token rules |
+| [skills/2-standards/oss-first-audit.md](./skills/2-standards/oss-first-audit.md) | Search GitHub OSS & enforce $0 free-tier tools before coding | Skip for 1-line copy/style edits |
+| [skills/2-standards/kiss-ui-design.md](./skills/2-standards/kiss-ui-design.md) | Minimalist, high-contrast, mobile-first UI placement rules (KISS) | Skip for backend/CLI-only projects |
+| [skills/2-standards/free-alpha-deploy.md](./skills/2-standards/free-alpha-deploy.md) | Safe multi-user Alpha checklist (isolation, encryption, RLS, secrets, Render/Auth0/Supabase) | Skip for local-only single-user scripts |
+
+## Phase 3 — Maintenance (`skills/3-maintain/`)
+| File | What It's For | When NOT to Load |
+| :--- | :--- | :--- |
+| [skills/3-maintain/prompt-audit.md](./skills/3-maintain/prompt-audit.md) | `/doctor prompt-audit` checklist for pruning bloat, vague triggers & weak guardrails | Skip during urgent bug fixes |
+
+---
 
 ## Starter Templates (`templates/`)
 | File | What It's For | When NOT to Load |
 | :--- | :--- | :--- |
+| [templates/AMBITION-BRIEF-template.md](./templates/AMBITION-BRIEF-template.md) | 1-page pre-flight Ambition Brief (Altitude/Depth/Range + Tier A/B + Coaching Note) | Skip for minor bug fixes |
+| [templates/SUGGESTIONS-template.md](./templates/SUGGESTIONS-template.md) | Blank `[Project]/SUGGESTIONS.md` starter for ranked proposals & decision log | Skip if project already has `SUGGESTIONS.md` |
 | [templates/BRAIN-template.md](./templates/BRAIN-template.md) | Blank `[Project]/BRAIN.md` starter | Skip if project already has `BRAIN.md` |
-| [templates/PLAYBOOK-template.md](./templates/PLAYBOOK-template.md) | Blank `[Project]/PLAYBOOK.md` starter | Skip before finishing Skill 01 interview |
+| [templates/PLAYBOOK-template.md](./templates/PLAYBOOK-template.md) | Blank `[Project]/PLAYBOOK.md` starter | Skip before finishing Playbook Interview |
 | [templates/PROOF-template.md](./templates/PROOF-template.md) | Blank `[Project]/PROOF.md` starter | Skip if project already has `PROOF.md` |
 | [templates/TOOLBOX-INDEX-template.md](./templates/TOOLBOX-INDEX-template.md) | Blank `[Project]/toolbox/INDEX.md` starter | Skip if `toolbox/INDEX.md` exists |
-| [templates/SUGGESTIONS-template.md](./templates/SUGGESTIONS-template.md) | Blank `[Project]/SUGGESTIONS.md` starter for ranked proposals & decision log | Skip if project already has `SUGGESTIONS.md` |
 | [templates/AGENTS-template.md](./templates/AGENTS-template.md) | Auto-loaded root `AGENTS.md` (<40 lines) pointing to `BRAIN.md`/`PLAYBOOK.md`/`PROOF.md` | Skip if project already has `AGENTS.md` |
 | [templates/rules/code-style.md](./templates/rules/code-style.md) | Modular KISS code-style rule (`.agents/rules/`) | Skip for non-code docs |
 | [templates/rules/testing.md](./templates/rules/testing.md) | Modular testing & `tmp_path` isolation rule (`.agents/rules/`) | Skip for non-code docs |

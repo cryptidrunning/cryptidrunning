@@ -1,6 +1,6 @@
 # Orren — Proactive Suggestions & Trajectory Log
 
-> Maintained using `Global Tools/skills/10-proactive-advisor.md`. Active proposals are capped at 3.
+> Maintained using `Global Tools/skills/0-strategy/proactive-advisor.md`. Active proposals are capped at 3.
 
 Last reviewed: 2026-12-22
 

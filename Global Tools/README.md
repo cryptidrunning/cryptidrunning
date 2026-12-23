@@ -28,6 +28,10 @@ Global Tools/
 ├── MASTER-INDEX.md           # Single front door (read first)
 ├── install-global.ps1        # Installs to Documents\Global Tools + ~/.gemini/config/skills/global-tools
 ├── AI-DELEGATION-LOOP-PROMPT.md
-├── skills/                   # 8 split, single-purpose skill playbooks (load only what you need)
-└── templates/                # Drop-in starters for BRAIN, PLAYBOOK, PROOF, TOOLBOX INDEX, and SKILL.md
+├── skills/
+│   ├── 0-strategy/           # Ambition Rewriter & Proactive Advisor (Pre-Flight & Trajectory)
+│   ├── 1-loop/               # Playbook, Toolbox, Proof Gate, Brain Memory
+│   ├── 2-standards/          # Token Efficiency, OSS-First, KISS UI, Free Alpha Deploy
+│   └── 3-maintain/           # Prompt & Framework Audit (/doctor)
+└── templates/                # Drop-in starters for AMBITION-BRIEF, SUGGESTIONS, BRAIN, PLAYBOOK, PROOF, etc.
 ```
