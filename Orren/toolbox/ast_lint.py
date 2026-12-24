@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import importlib.util
+import os
 import re
 import subprocess
 import sys
@@ -12,12 +14,16 @@ import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-PY_SCAN_DIRS = ("src", "tests", "Global Tools", "Orren/toolbox")
+PY_SCAN_DIRS = ("src", "tests", "Orren/toolbox")
 JWT_GUARDED_FILES = (
     REPO_ROOT / "src" / "garmin_gemini_mcp" / "web_app.py",
     REPO_ROOT / "src" / "garmin_gemini_mcp" / "server.py",
 )
 SCRIPT_RE = re.compile(r"<script(?:\s[^>]*)?>(.*?)</script>", re.DOTALL | re.IGNORECASE)
+EPHEMERAL_DOC_BASENAMES = {"state.md", "handoff.md", "suggestions.md", "brain.md", "feature-map.md"}
+IGNORED_HASH_PATHS = {".proof-receipt.json"}
+IGNORED_HASH_PREFIXES = ("Orren/toolbox/.smoke/", ".smoke/")
+IGNORED_WALK_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", "node_modules", "data", ".smoke"}
 
 
 def _iter_py_files() -> list[Path]:
@@ -103,14 +109,36 @@ def check_inline_js_syntax() -> list[str]:
     return errors
 
 
+_FALLBACK_SECRET_PATTERNS = (
+    ("Google/Gemini API key", re.compile(r"AIza[0-9A-Za-z_-]{35}")),
+    ("API secret key", re.compile(r"\bsk-(?:proj-|ant-api\d+-|live-|test-)?[A-Za-z0-9_-]{20,}\b")),
+    ("GitHub token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}\b")),
+    ("GitHub PAT", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
+    ("AWS access key ID", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("PEM private key", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----")),
+)
+
+
+def _fallback_scan_text(text: str) -> tuple[str, str] | None:
+    for kind, pat in _FALLBACK_SECRET_PATTERNS:
+        m = pat.search(text)
+        if m:
+            val = m.group(0)
+            if not any(w in val.lower() for w in ("fake", "dummy", "test", "example", "placeholder")):
+                return (kind, f"{val[:4]}...")
+    return None
+
+
 def check_secret_hygiene() -> list[str]:
-    """Reuse secret-guard.py scanner across docs, toolbox, and source files."""
-    guard_path = REPO_ROOT / "Global Tools" / "hooks" / "secret-guard.py"
-    spec = importlib.util.spec_from_file_location("secret_guard", guard_path)
-    if spec is None or spec.loader is None:
-        return ["Could not load Global Tools/hooks/secret-guard.py"]
-    sg = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(sg)
+    """Scan docs, toolbox, and source files using global secret-guard.py (or standalone fallback)."""
+    scanner = _fallback_scan_text
+    guard_path = Path.home() / "Documents" / "Global Tools" / "hooks" / "secret-guard.py"
+    if guard_path.is_file():
+        spec = importlib.util.spec_from_file_location("secret_guard", guard_path)
+        if spec is not None and spec.loader is not None:
+            sg = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(sg)
+            scanner = sg._scan_text
 
     errors: list[str] = []
     scan_roots = (REPO_ROOT / "Orren", REPO_ROOT / "src", REPO_ROOT / "supabase")
@@ -128,12 +156,79 @@ def check_secret_hygiene() -> list[str]:
                 text = path.read_text(encoding="utf-8")
             except OSError:
                 continue
-            finding = sg._scan_text(text)
+            finding = scanner(text)
             if finding is not None:
                 kind, preview = finding
                 rel = path.relative_to(REPO_ROOT).as_posix()
                 errors.append(f"Potential secret in {rel}: {kind} ({preview})")
     return errors
+
+
+def _is_ignored_hash_relpath(rel_posix: str) -> bool:
+    if rel_posix in IGNORED_HASH_PATHS:
+        return True
+    if Path(rel_posix).name.lower() in EPHEMERAL_DOC_BASENAMES:
+        return True
+    return any(rel_posix.startswith(prefix) for prefix in IGNORED_HASH_PREFIXES)
+
+
+def compute_worktree_code_hash() -> str:
+    """Compute SHA-256 matching Global Tools v3 proof-guard.py (normalized LF, ignoring ephemeral docs)."""
+    rel_paths: list[str] = []
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            capture_output=True,
+            timeout=3,
+            check=False,
+        )
+        if proc.returncode == 0:
+            raw_items = [p.decode("utf-8", errors="replace") for p in proc.stdout.split(b"\x00") if p]
+            rel_paths = sorted(
+                {p.replace("\\", "/") for p in raw_items if not _is_ignored_hash_relpath(p.replace("\\", "/"))}
+            )
+    except Exception:
+        rel_paths = []
+    if not rel_paths:
+        for root, dirs, files in os.walk(REPO_ROOT):
+            dirs[:] = sorted(d for d in dirs if d not in IGNORED_WALK_DIRS)
+            for fname in sorted(files):
+                rel = (Path(root) / fname).relative_to(REPO_ROOT).as_posix()
+                if not _is_ignored_hash_relpath(rel):
+                    rel_paths.append(rel)
+        rel_paths.sort()
+
+    h = hashlib.sha256()
+    for rel in rel_paths:
+        fpath = REPO_ROOT / rel
+        if not fpath.is_file():
+            continue
+        raw = fpath.read_bytes()
+        norm = raw if b"\x00" in raw else raw.replace(b"\r\n", b"\n")
+        h.update(rel.encode("utf-8"))
+        h.update(b"\x00")
+        h.update(str(len(norm)).encode("ascii"))
+        h.update(b"\x00")
+        h.update(norm)
+    return h.hexdigest()
+
+
+def print_routes_map() -> int:
+    """Generate a live route + MCP tool inventory straight from source (replaces manual FEATURE-MAP.md)."""
+    route_re = re.compile(r'Route\(\s*"([^"]+)"\s*,\s*([A-Za-z0-9_]+)(?:[^)]*methods=\[([^\]]+)\])?')
+    tool_re = re.compile(r"@mcp\.tool\([^\)]*\)\s*(?:async\s+)?def\s+([A-Za-z0-9_]+)")
+    print("=== Live Orren Routes ===")
+    for py in sorted((REPO_ROOT / "src" / "garmin_gemini_mcp").glob("*.py")):
+        text = py.read_text(encoding="utf-8")
+        for path, handler, methods in route_re.findall(text):
+            m_clean = methods.replace('"', "").replace("'", "").strip() if methods else "GET"
+            print(f"  {m_clean:<11} {path:<36} -> {py.name}:{handler}")
+    print("\n=== Live MCP Tools ===")
+    for py in sorted((REPO_ROOT / "src" / "garmin_gemini_mcp").glob("*.py")):
+        text = py.read_text(encoding="utf-8")
+        for tool_name in tool_re.findall(text):
+            print(f"  {tool_name} ({py.name})")
+    return 0
 
 
 def run_all_checks() -> int:
@@ -422,6 +517,11 @@ def run_smoke(port: int, db_path: str, smoke_dir: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
+    if args and args[0] == "--code-hash":
+        sys.stdout.write(compute_worktree_code_hash())
+        return 0
+    if args and args[0] == "--routes":
+        return print_routes_map()
     if len(args) >= 4 and args[0] == "--run-smoke":
         return run_smoke(int(args[1]), args[2], args[3])
     if len(args) >= 3 and args[0] == "--serve-smoke":

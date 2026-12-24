@@ -73,7 +73,7 @@ if ($PublicUrl -ne "") {
 
 Write-Host "`n=== SUMMARY ==="
 if ($failures -gt 2) {
-    Write-Host "[CIRCUIT BREAKER] $failures checks failed (>2). STOP patching and inspect Orren/PLAYBOOK.md."
+    Write-Host "[CIRCUIT BREAKER] $failures checks failed (>2). STOP patching and inspect AGENTS.md / root cause."
 } elseif ($failures -gt 0) {
     Write-Host "[DONE WITH FAILURES] $failures check(s) failed."
 } else {

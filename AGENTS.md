@@ -1,20 +1,26 @@
-# Cryptid Running's Coach: Orren — Root Agent Entry Point (`AGENTS.md`)
+# Cryptid Running's Coach: Orren — Project Entry Point (`AGENTS.md`)
 
-Antigravity automatically loads this file at the start of every session in this workspace.
-Keep it under 40 lines — point to detail files instead of pasting everything here.
+## Mission & Guardrails
+- **Product:** Cryptid Running's Coach: Orren (*"Everyone can be their own legend."*) — minimalist, science-based, $0-hosted Garmin Connect ↔ Gemini running coach & MCP server (`src/garmin_gemini_mcp/`, `supabase/migrations/`).
+- **Philosophy:** KISS and *"a place for everything and everything in its place."* Concise (~100–150w), factual, deeper physiological insights (runs + sleep/stress/HRV); flavor (Valtay worm logo, Death Clock, 0–11 Tone Dial) never dilutes rigor.
+- **Stack & Cost ($0 Only):** Auth0 Free (`--auth-mode auth0`) + Render Free + Supabase Free + `DAILY_CHAT_LIMIT=0` (Alpha). Reject paid services unless explicitly approved.
+- **Active Domain Skill:** `web-app` (KISS mobile-first UI + $0 multi-user Alpha security hygiene).
+- **UI & Scope Invariants:** Landing page (`/`) = 1-line Debrief strip + Chat (3 core chips + `+ Skills` popover) + In Focus + 3 exclusive `<details name="orren-tools">` cards + Account & Setup modal. Google Calendar connect is out of scope.
+- **Privacy:** Never commit or log secrets, `.env` values, passwords, tokens, or raw user health payloads.
+- **Live State & Horizon:** See `Orren/STATE.md` (auto-injected at `SessionStart` by Global Tools v3).
 
-## Read First (On Demand)
-- **Context & Guardrails:** `Orren/BRAIN.md`
-- **Active Handoff (if resuming):** `Orren/HANDOFF.md`
-- **Process:** `Orren/PLAYBOOK.md`
-- **Reusable Assets:** `Orren/toolbox/INDEX.md` and `C:\Users\Chris\Documents\Global Tools\MASTER-INDEX.md`
-- **Verification Gate:** `Orren/PROOF.md`
-- **Global Tools Skill:** Read `C:\Users\Chris\.gemini\config\skills\global-tools\SKILL.md` whenever starting a new feature cycle, running a handoff, or reviewing architecture/UI.
+## Commands
+- **Verify (Inner-Loop Gate + Proof Receipt):** `powershell -ExecutionPolicy Bypass -File ".\Orren\toolbox\verify-all.ps1"`
+- **Unit Tests (Quiet, `tmp_path` Isolated):** `.\.venv\Scripts\python.exe -m pytest -q -W ignore::DeprecationWarning`
+- **Live Route & Tool Map (Generated):** `.\.venv\Scripts\python.exe Orren\toolbox\ast_lint.py --routes`
+- **Live Health/Coach Probe:** `powershell -ExecutionPolicy Bypass -File ".\Orren\toolbox\verify-live.ps1"`
+- **Local Server:** `.\.venv\Scripts\python.exe -c "from garmin_gemini_mcp.cli import main_cloud; main_cloud()"`
 
-## Non-Negotiable Defaults
-- On handoffs, always preserve `/global-tools` context: read `Orren/BRAIN.md`, `Orren/HANDOFF.md`, and `Global Tools/MASTER-INDEX.md` (load only the 1–2 files needed for the current phase).
-- Check `Orren/toolbox/INDEX.md` and search GitHub OSS before building anything new.
-- Default to **$0 free-tier tools** unless explicitly approved otherwise.
-- Never commit or log secrets, `.env` values, passwords, tokens, or raw Garmin health payloads.
-- Keep landing page minimalist: 1-line Debrief strip + Chat (3 core chips + `+ Skills` popover) + In Focus + 3 exclusive `<details name="orren-tools">` cards.
-- Before showing finished work, run `Orren/toolbox/verify-live.ps1` (or `pytest` with `tmp_path` isolation) and report `PASS`/`FAIL` + concrete evidence.
+## Active Lessons (Max 8 — Non-Automatable Gotchas)
+- Windows App Control blocks `.venv\Scripts\garmin-cloud.exe` — always launch via `.venv\Scripts\python.exe -c ...`.
+- Keep `cloudflared` alive across edits; only restart Python on port `8081` so the `trycloudflare.com` URL doesn't reset.
+- Keep `stateless_http=True`, `validate_token_resource=False` (local OAuth), and `middleware=list(mcp_app.user_middleware)` in `cloud_app.py` for Gemini MCP.
+- Use `gemini-3.5-flash-lite` as verified fast fallback and live-test `/api/coach` (`gemini-4-hydrogen` hung >60s; `gemini-2.5-flash` 404s).
+- Isolate all `web_app` tests with `tmp_path` SQLite URLs so `pytest` never touches `data/users.db`.
+- Keep `PLANNER_HTML = r"""..."""` raw string literal in `planner_ui.py` so inline JS regexes pass `node --check`.
+- Before adding major features to `web_app.py` (4,450 LOC) or `planner_ui.py` (2,346 LOC), extract focused modules/templates first.

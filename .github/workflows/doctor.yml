@@ -1,4 +1,4 @@
-name: Global Tools Doctor & Orren Evals
+name: Orren Verify & Evals
 
 on:
   push:
@@ -12,20 +12,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Run Global Tools Doctor (Outside Judge)
-        shell: pwsh
-        run: '& "./Global Tools/doctor.ps1" -ProjectRoot "."'
-
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
+      - name: Set up Node.js (inline JS check)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
       - name: Install package & dev dependencies
         run: pip install --no-cache-dir -e ".[dev]"
 
+      - name: Static AST, inline JS & secret hygiene lint
+        run: python Orren/toolbox/ast_lint.py --check
+
       - name: Run pytest
-        run: pytest -q
+        run: pytest -q -W ignore::DeprecationWarning --tb=short
 
       - name: Run Coach Orren Outside-Judge Evals
         run: python Orren/toolbox/eval_orren.py
